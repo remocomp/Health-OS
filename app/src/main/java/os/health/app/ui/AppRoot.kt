@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -57,14 +58,15 @@ import java.util.UUID
 fun AppRoot(m: AppModel, requestUnlock: () -> Unit) {
     HealthTheme(m.hebrew) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            when (val s = m.state) {
+            val bars = if (m.state is VaultState.Ready) Modifier else Modifier.systemBarsPadding()
+            Box(bars.fillMaxSize()) { when (val s = m.state) {
                 VaultState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 VaultState.None -> Onboarding(m)
                 is VaultState.NewCode -> RecoveryCodeScreen(s.code) { m.confirmRecoveryTest(s.code, it) }
                 VaultState.Locked -> LockedScreen(requestUnlock)
                 is VaultState.Failed -> Text(s.message, Modifier.padding(24.dp))
                 is VaultState.Ready -> Main(m, s.repo)
-            }
+            } }
             m.message?.let { msg ->
                 AlertDialog(onDismissRequest = { m.message = null }, confirmButton = { TextButton({ m.message = null }) { Text(tr("OK", "הבנתי")) } },
                     text = { Text(msg) })
