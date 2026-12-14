@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,9 +56,20 @@ fun HealthHub(sections: List<HubSection>, onOpen: (Route) -> Unit, onUpload: () 
     }
 }
 
-fun valueText(p: SeriesPoint, unit: String?): String {
+/** Decimal places worth showing for a series: those of its original, unconverted values (max 2). */
+fun displayScale(points: List<SeriesPoint>): Int =
+    points.filter { !it.converted && it.source.value.number != null }.maxOfOrNull { maxOf(0, it.source.value.number!!.stripTrailingZeros().scale()) }
+        ?.coerceAtMost(2) ?: 1
+
+fun valueText(p: SeriesPoint, unit: String?, scale: Int? = null): String {
     val v = p.source.value
     val n = p.displayValue
+    if (n != null && p.converted) {
+        // Never show more precision than the lab reported: approximate, with the original beside it.
+        val sc = scale ?: 0
+        return ltr("≈" + n.setScale(sc, RoundingMode.HALF_UP).toPlainString() + " " + (unit ?: "") + " (" +
+            v.number!!.stripTrailingZeros().toPlainString() + " " + (p.source.unit ?: "") + ")")
+    }
     val shown = when {
         n != null -> n.setScale(maxOf(0, minOf(2, n.stripTrailingZeros().scale())), RoundingMode.HALF_UP).toPlainString()
         v.number != null -> (v.qualifier?.symbol?.takeIf { it != "=" } ?: "") + v.number!!.stripTrailingZeros().toPlainString()
@@ -73,7 +85,8 @@ fun LabsList(analyses: List<SeriesAnalysis>, hebrew: Boolean, reviewCount: Int, 
     LazyColumn(Modifier.fillMaxSize()) {
         item { ScreenHeader(tr("Blood tests", "בדיקות דם"), onBack) }
         if (reviewCount > 0) item {
-            RowItem(tr("$reviewCount values need checking against the source", "יש ${ltr(reviewCount.toString())} ערכים שדורשים אימות"),
+            RowItem(if (reviewCount == 1) tr("1 value needs checking against the source", "ערך אחד דורש אימות מול המקור")
+                else tr("$reviewCount values need checking against the source", "יש ${ltr(reviewCount.toString())} ערכים שדורשים אימות"),
                 null, tr("Check", "לאימות"), warn = true, onClick = onReview)
         }
         if (analyses.isEmpty()) item {
@@ -87,7 +100,7 @@ fun LabsList(analyses: List<SeriesAnalysis>, hebrew: Boolean, reviewCount: Int, 
                 val name = if (hebrew) a.series.analyte?.nameHe ?: a.series.displayName else a.series.displayName
                 val date = last.source.drawDate?.let { fmtDate(it, hebrew) } ?: tr("date missing", "תאריך חסר")
                 val more = if (a.series.points.size > 1) tr(" · ${a.series.points.size} results", " · ${ltr(a.series.points.size.toString())} תוצאות") else ""
-                RowItem(name, valueText(last, a.series.displayUnit) + " · " + date + more) { onSeries(a.series.key) }
+                RowItem(name, valueText(last, a.series.displayUnit, displayScale(a.series.points)) + " · " + date + more) { onSeries(a.series.key) }
             }
         }
     }
@@ -115,7 +128,7 @@ fun SeriesDetail(a: SeriesAnalysis, hebrew: Boolean, onPoint: (SeriesPoint) -> U
             item {
                 Section(tr("Latest compared with previous", "האחרונה לעומת הקודמת"))
                 val sign = if (d.absolute.signum() > 0) "+" else ""
-                val abs = d.absolute.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+                val abs = d.absolute.setScale(displayScale(a.series.points), RoundingMode.HALF_UP).toPlainString()
                 val pct = d.percent?.let { " (${if (it.signum() > 0) "+" else ""}${it.toPlainString()}%)" } ?: ""
                 KeyValue(tr("Difference", "הפרש"), ltr("$sign$abs ${a.series.displayUnit ?: ""}$pct"))
                 KeyValue(tr("Between", "בין"), "${fmtDate(d.previous.source.drawDate!!, hebrew)} → ${fmtDate(d.latest.source.drawDate!!, hebrew)}")
@@ -136,7 +149,7 @@ fun SeriesDetail(a: SeriesAnalysis, hebrew: Boolean, onPoint: (SeriesPoint) -> U
             val date = s.drawDate?.let { fmtDate(it, hebrew) + if (s.datePrecision != os.health.core.labs.DatePrecision.DAY) tr(" (approx.)", " (משוער)") else "" }
                 ?: tr("date missing", "תאריך חסר")
             val ref = s.referenceText?.let { tr("Lab range ", "טווח המעבדה ") + ltr(it) }
-            RowItem(valueText(p, a.series.displayUnit), listOfNotNull(date, s.labName, ref).joinToString(" · "),
+            RowItem(valueText(p, a.series.displayUnit, displayScale(a.series.points)), listOfNotNull(date, s.labName, ref).joinToString(" · "),
                 status = tr("Source", "מקור")) { onPoint(p) }
         }
         item { Gap(24) }
@@ -168,7 +181,10 @@ fun SeriesChart(a: SeriesAnalysis, onPoint: (SeriesPoint) -> Unit) {
     val range = (max - min).takeIf { it.signum() > 0 } ?: BigDecimal.ONE
     val desc = tr("Chart of ${pts.size} results", "תרשים של ${pts.size} תוצאות")
     var positions by remember { mutableStateOf(listOf<Pair<Offset, SeriesPoint>>()) }
-    Canvas(Modifier.fillMaxWidth().height(180.dp).padding(horizontal = 28.dp, vertical = 16.dp)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val sc = displayScale(a.series.points)
+    Canvas(Modifier.fillMaxWidth().height(200.dp).padding(start = 28.dp, end = 28.dp, top = 28.dp, bottom = 30.dp)
         .semantics { contentDescription = desc }
         .pointerInput(pts) { detectTapGestures { tap -> positions.minByOrNull { (o, _) -> (o - tap).getDistance() }?.let { (o, p) -> if ((o - tap).getDistance() < 80f) onPoint(p) } } }) {
         val w = size.width; val h = size.height
@@ -179,7 +195,15 @@ fun SeriesChart(a: SeriesAnalysis, onPoint: (SeriesPoint) -> Unit) {
             Offset(x, y) to p
         }
         positions = pos
-        pos.forEach { (o, _) -> drawCircle(color, 9f, o); drawCircle(color.copy(alpha = 0.25f), 16f, o, style = Stroke(2f)) }
+        pos.forEach { (o, p) ->
+            drawCircle(color, 9f, o); drawCircle(color.copy(alpha = 0.25f), 16f, o, style = Stroke(2f))
+            val label = measurer.measure(p.displayValue!!.setScale(sc, RoundingMode.HALF_UP).toPlainString(), labelStyle)
+            val lx = (o.x - label.size.width / 2f).coerceIn(0f, w - label.size.width)
+            val ly = if (o.y - 22f - label.size.height < 0) o.y + 18f else o.y - 18f - label.size.height
+            drawText(label, topLeft = Offset(lx, ly))
+            val d = measurer.measure(p.source.drawDate.toString().substring(0, 7), labelStyle)
+            drawText(d, topLeft = Offset((o.x - d.size.width / 2f).coerceIn(0f, w - d.size.width), h + 6f))
+        }
     }
 }
 

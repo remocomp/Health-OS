@@ -59,3 +59,13 @@ class ManifestValidatorTest {
         assertEquals(listOf("$: not valid JSON"), errors("{nope"))
     }
 }
+
+class SchemaFilesTest {
+    private fun file(p: String) = java.io.File(System.getProperty("user.dir")).resolve("../docs/import/$p").readText()
+    @Test fun schemaAndTemplateAreValidJson() {
+        kotlinx.serialization.json.Json.parseToJsonElement(file("HealthOS_Import.v1.schema.json"))
+        // The blank template is intentionally incomplete and must be rejected with precise errors, not crash.
+        val errors = (ManifestValidator.validate(file("HealthOS_Import.template.json")) as ValidationOutcome.Invalid).errors.map { it.path }
+        assertTrue("$.documents[0].results[0].rawRow" in errors)
+    }
+}

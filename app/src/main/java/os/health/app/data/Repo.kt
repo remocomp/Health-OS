@@ -49,6 +49,7 @@ data class TimelineEntry(
     val detail: String,
     val sourceId: String?,
     val resultId: String? = null,
+    val hasTime: Boolean = false,
 )
 
 class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMillis) {
@@ -206,9 +207,9 @@ class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMi
             val p = payload(e)
             val t = transcripts[e.sourceId]
             out += TimelineEntry(e.id, e.startAt?.let { ZonedDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.of(e.zone)) },
-                e.precision != "MINUTE" && e.precision != "HOUR", e.kind, e.kind,
+                e.precision == "APPROXIMATE_DAY" || e.precision == "UNKNOWN", e.kind, e.kind,
                 t?.original?.let { safeSub(it, e.spanStart, e.spanEnd) } ?: p.entries.joinToString { "${it.key}: ${it.value}" },
-                e.sourceId)
+                e.sourceId, hasTime = e.precision == "MINUTE" || e.precision == "HOUR")
         }
         val reports = db.labs().allReports()
         val committed = db.labs().allBatches().filter { it.state == "COMMITTED" }.map { it.id }.toSet()
@@ -216,7 +217,7 @@ class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMi
             val rows = db.labs().allResults().count { it.reportId == r.id && it.reviewState == "VERIFIED" }
             val date = r.collectedOn?.let { if (r.datePrecision == "day") LocalDate.parse(it) else null }
             out += TimelineEntry(r.id, date?.atStartOfDay(zone), r.datePrecision != "day", "LAB_REPORT",
-                r.labName ?: "Lab report", "$rows · ${r.collectedOn ?: "?"}", r.sourceId)
+                r.labName ?: "Lab report", "${r.labName ?: ""} · $rows ✓", r.sourceId)
         }
         return out.sortedWith(compareByDescending<TimelineEntry> { it.at?.toInstant() ?: Instant.EPOCH })
     }

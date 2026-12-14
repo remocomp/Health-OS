@@ -62,7 +62,7 @@ fun TimelineScreen(entries: List<TimelineEntry>, hebrew: Boolean, onOpen: (Timel
         }
         if (shown.isEmpty()) item { Note(tr("No entries.", "אין רשומות.")) }
         items(shown, key = { it.id }) { e ->
-            val date = e.at?.let { fmtDateTime(it, hebrew, !e.approximate) + if (e.approximate) tr(" (approx.)", " (משוער)") else "" }
+            val date = e.at?.let { fmtDateTime(it, hebrew, e.hasTime) + if (e.approximate) tr(" (approx.)", " (משוער)") else "" }
                 ?: tr("Date unknown", "תאריך לא ידוע")
             RowItem(kindLabel(e.kind, hebrew) + " · " + date, e.detail) { onOpen(e) }
         }
@@ -111,7 +111,7 @@ fun AskScreen(
                 val d = a.difference!!
                 val sign = if (d.absolute.signum() > 0) "+" else ""
                 val name = if (hebrew) a.series.analyte?.nameHe ?: a.series.displayName else a.series.displayName
-                RowItem(name, ltr("$sign${d.absolute.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()} ${a.series.displayUnit ?: ""}") +
+                RowItem(name, ltr("$sign${d.absolute.setScale(displayScale(a.series.points), RoundingMode.HALF_UP).toPlainString()} ${a.series.displayUnit ?: ""}") +
                     " · ${fmtDate(d.previous.source.drawDate!!, hebrew)} → ${fmtDate(d.latest.source.drawDate!!, hebrew)}") { onSeries(a.series.key) }
             }
         }
@@ -150,9 +150,9 @@ fun buildVisitSummary(repo: Repo, he: Boolean): String {
         val last = a.series.points.last()
         val name = if (he) a.series.analyte?.nameHe ?: a.series.displayName else a.series.displayName
         val date = last.source.drawDate?.toString() ?: "?"
-        val diff = a.difference?.let { d -> " (" + (if (d.absolute.signum() > 0) "+" else "") + d.absolute.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() +
+        val diff = a.difference?.let { d -> " (" + (if (d.absolute.signum() > 0) "+" else "") + d.absolute.setScale(displayScale(a.series.points), RoundingMode.HALF_UP).toPlainString() +
             (if (he) " מאז " else " since ") + d.previous.source.drawDate + ")" } ?: ""
-        sb.appendLine("• $name: ${valueText(last, a.series.displayUnit).replace("⁦", "").replace("⁩", "")} · $date$diff")
+        sb.appendLine("• $name: ${valueText(last, a.series.displayUnit, displayScale(a.series.points)).replace("⁦", "").replace("⁩", "")} · $date$diff")
     }
     val since = today.minusDays(90)
     val logs = repo.timeline().filter { it.kind in setOf("SYMPTOM", "SUPPLEMENT_DOSE", "SLEEP_QUALITY", "STRESS") && (it.at?.toLocalDate()?.isAfter(since) ?: false) }
@@ -161,7 +161,7 @@ fun buildVisitSummary(repo: Repo, he: Boolean): String {
     logs.take(15).forEach { sb.appendLine("• ${it.at?.toLocalDate()} ${kindLabel(it.kind, he)}: ${it.detail}") }
     val open = repo.reviewQueue().size
     sb.appendLine().appendLine(if (he) "אי ודאות:" else "Uncertainties:")
-    sb.appendLine(if (open > 0) (if (he) "• $open ערכים עדיין לא אומתו מול המקור ולא נכללו" else "• $open values not yet verified against the source and not included")
+    sb.appendLine(if (open > 0) (if (he) "• ערכים שעדיין לא אומתו מול המקור: $open (לא נכללו)" else "• Values not yet verified against the source: $open (not included)")
         else (if (he) "• כל הערכים שנכללו אומתו" else "• All included values were verified"))
     sb.appendLine().appendLine(if (he) "שאלות לרופא/ה:" else "Questions for the doctor:").appendLine("• ")
     return sb.toString()

@@ -103,7 +103,7 @@ fun issueText(i: String, he: Boolean) = runCatching { RowIssue.valueOf(i) }.getO
 fun ReviewRowScreen(item: ReviewItem, page: Bitmap?, hebrew: Boolean, onDecision: (RowDecision) -> Unit, onBack: () -> Unit) {
     val r = item.row
     val read = NumberReader.read(r.rawValue)
-    var value by remember { mutableStateOf(r.decimalValue ?: (read as? ParsedNumber.Ok)?.value?.toPlainString() ?: "") }
+    var value by remember { mutableStateOf((read as? ParsedNumber.Ok)?.value?.toPlainString() ?: r.decimalValue ?: "") }
     var unit by remember { mutableStateOf(r.unit ?: "") }
     var qualifier by remember { mutableStateOf(r.qualifier ?: (read as? ParsedNumber.Ok)?.qualifier?.symbol ?: "=") }
     val valid = NumberReader.read(value) is ParsedNumber.Ok

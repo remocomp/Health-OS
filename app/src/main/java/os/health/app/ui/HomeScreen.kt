@@ -16,9 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,7 +70,7 @@ fun HomeScreen(
             val label = tr("Voice log", "תיעוד קולי")
             Surface(onClick = onMic, shape = CircleShape, color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(148.dp).semantics { contentDescription = label }) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Mic, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+                Box(contentAlignment = Alignment.Center) { Icon(AppIcons.Mic, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onPrimary) }
             }
         }
         Gap(10)
@@ -82,7 +80,7 @@ fun HomeScreen(
         Gap(18)
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = onUpload, modifier = Modifier.weight(1f).padding(vertical = 2.dp)) {
-                Icon(Icons.Filled.UploadFile, null); Text("  " + tr("Upload tests", "העלאת בדיקות"))
+                Icon(AppIcons.Upload, null); Text("  " + tr("Upload tests", "העלאת בדיקות"))
             }
             OutlinedButton(onClick = onWrite, modifier = Modifier.weight(1f).padding(vertical = 2.dp)) {
                 Icon(Icons.Filled.Edit, null); Text("  " + tr("Write", "כתיבה"))
@@ -92,7 +90,10 @@ fun HomeScreen(
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(tr("Blood tests", "בדיקות דם") to Route.Labs, tr("Supplements", "תוספים") to Route.Health,
                 tr("Prevention", "מעקב מונע") to Route.Prevention).forEach { (t, r) ->
-                TextButton(onClick = { onShortcut(r) }, modifier = Modifier.weight(1f)) { Text(t, textAlign = TextAlign.Center) }
+                TextButton(onClick = { onShortcut(r) }, modifier = Modifier.weight(1f),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 8.dp)) {
+                    Text(t, textAlign = TextAlign.Center, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
         if (cards.isNotEmpty()) {

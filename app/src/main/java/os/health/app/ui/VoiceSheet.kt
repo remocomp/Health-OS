@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,7 +52,7 @@ fun VoicePanel(state: VoiceUi, onStop: () -> Unit, onCancel: () -> Unit, onRetry
                         val stop = tr("Stop and save", "עצירה ושמירה")
                         Surface(onClick = onStop, shape = CircleShape, color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(72.dp).semantics { contentDescription = stop }) {
-                            Icon(Icons.Filled.Stop, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(20.dp))
+                            Icon(AppIcons.Stop, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(20.dp))
                         }
                         TextButton(onClick = { onType(state.partial) }) { Text(tr("Type instead", "להקליד")) }
                     }

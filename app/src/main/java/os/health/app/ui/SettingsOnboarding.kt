@@ -109,8 +109,9 @@ fun WelcomeScreen(onCreate: (String) -> Unit, onRestore: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Gap(40)
         Text("Health OS", style = MaterialTheme.typography.headlineSmall)
-        Text("רשומה רפואית אישית, מוצפנת, שנשארת בטלפון שלך.\nA private, encrypted health record that stays on your phone.",
-            style = MaterialTheme.typography.bodyLarge)
+        Text("רשומה רפואית אישית, מוצפנת, שנשארת בטלפון שלך.", style = MaterialTheme.typography.bodyLarge)
+        Text("A private, encrypted health record that stays on your phone.",
+            style = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr), modifier = Modifier.fillMaxWidth())
         Gap(8)
         Button(onClick = { onCreate("he") }, modifier = Modifier.fillMaxWidth()) { Text("התחלה בעברית") }
         OutlinedButton(onClick = { onCreate("en") }, modifier = Modifier.fillMaxWidth()) { Text("Start in English") }
@@ -150,8 +151,9 @@ fun RestoreScreen(onPick: (String) -> Unit, onBack: () -> Unit) {
     var code by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ScreenHeader("שחזור · Restore", onBack)
-        Text("הקלד/י את קוד השחזור ובחר/י את קובץ הגיבוי. הכול נבדק לפני שמשהו נכתב.\nType your recovery code, then pick the backup file. Everything is verified before anything is written.",
-            style = MaterialTheme.typography.bodyLarge)
+        Text("הקלד/י את קוד השחזור ובחר/י את קובץ הגיבוי. הכול נבדק לפני שמשהו נכתב.", style = MaterialTheme.typography.bodyLarge)
+        Text("Type your recovery code, then pick the backup file. Everything is verified before anything is written.",
+            style = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr), modifier = Modifier.fillMaxWidth())
         OutlinedTextField(code, { code = it }, label = { Text("Recovery code · קוד שחזור") }, modifier = Modifier.fillMaxWidth())
         Button(onClick = { onPick(code) }, enabled = os.health.core.crypto.VaultCrypto.normalizeRecoveryCode(code) != null, modifier = Modifier.fillMaxWidth()) {
             Text("בחירת קובץ · Choose file")

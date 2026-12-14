@@ -284,7 +284,8 @@ fun homeCards(repo: Repo, he: Boolean): Pair<List<HomeCard>, Int> {
     val cards = mutableListOf<HomeCard>()
     val review = repo.reviewQueue()
     if (review.isNotEmpty()) cards += HomeCard("review:" + review.joinToString { it.id + it.revision }.hashCode(), CardKind.SOURCE_WARNING,
-        if (he) "יש ${review.size} ערכים שדורשים אימות" else "${review.size} values need checking", if (he) "לאימות" else "Check", false, Route.ReviewList)
+        if (review.size == 1) (if (he) "ערך אחד דורש אימות" else "1 value needs checking")
+        else (if (he) "יש ${review.size} ערכים שדורשים אימות" else "${review.size} values need checking"), if (he) "לאימות" else "Check", false, Route.ReviewList)
     val confirm = repo.pendingConfirmations()
     if (confirm.isNotEmpty()) cards += HomeCard("confirm:" + confirm.joinToString { it.id }.hashCode(), CardKind.SOURCE_WARNING,
         if (he) "${confirm.size} רישומים מחכים להבהרה" else "${confirm.size} logs need a detail", if (he) "לציר הזמן" else "Open", false, Route.Timeline)

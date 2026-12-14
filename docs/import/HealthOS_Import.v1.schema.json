@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "healthos:import:v1",
+  "title": "HealthOS_Import.json v1",
+  "description": "Verbatim transcription of lab reports. Never contains patient identity, approval state, account, scripts or URLs. The app re-validates everything and checks each row against the original.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "documents"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "documents": {
+      "type": "array", "minItems": 1, "maxItems": 500,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "description": "Unique within the file." },
+          "path": { "type": ["string", "null"], "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))(?!.*//)[^\\\\:]+\\.(pdf|PDF|jpg|JPG|jpeg|JPEG|png|PNG)$", "description": "Relative path of the original inside the ZIP. Null or absent: original pending." },
+          "language": { "enum": ["he", "en", "pt", null] },
+          "collectedOn": { "type": ["string", "null"], "description": "Collection (draw) date, not the issue date. Format follows datePrecision." },
+          "datePrecision": { "enum": ["day", "month", "year", null] },
+          "issuedOn": { "type": ["string", "null"], "format": "date" },
+          "labName": { "type": ["string", "null"] },
+          "accession": { "type": ["string", "null"] },
+          "results": {
+            "type": "array", "maxItems": 2000,
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["page", "rawRow", "rawName", "rawValue"],
+              "properties": {
+                "page": { "type": "integer", "minimum": 1 },
+                "rawRow": { "type": "string", "minLength": 1, "description": "The whole row exactly as printed." },
+                "rawName": { "type": "string", "minLength": 1 },
+                "rawValue": { "type": "string", "minLength": 1, "description": "Exactly as printed, e.g. \"5,2\" or \"<5\"." },
+                "qualifier": { "enum": ["=", "<", "<=", ">", ">=", null] },
+                "decimalValue": { "type": ["string", "null"], "pattern": "^-?\\d+(\\.\\d+)?([eE][-+]?\\d+)?$", "description": "Dot decimal string. Never a JSON number." },
+                "unit": { "type": ["string", "null"] },
+                "referenceText": { "type": ["string", "null"] },
+                "flag": { "type": ["string", "null"] },
+                "specimen": { "type": ["string", "null"] },
+                "method": { "type": ["string", "null"] },
+                "fasting": { "type": ["boolean", "null"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

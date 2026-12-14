@@ -1,0 +1,19 @@
+# What is active (v0.1.0, first milestone)
+
+| Capability | State | Notes |
+|---|---|---|
+| Lab import via HealthOS_Import ZIP or JSON | Active | Staged, validated, duplicates skipped, conflicts kept, rollback by batch |
+| Review of uncertain rows beside the original page | Active | Append-only revisions |
+| Lab history, differences, ≥3-draw trend gate | Active | No trend rules ship, so history only |
+| Reading PDFs and scans directly (OCR) | Not built | Use the JSON route for now |
+| Voice log, English | Active where the phone has Android on-device recognition | Audio mode A; never a cloud recognizer |
+| Voice log, Hebrew | Not built | |
+| Whisper (whisper.cpp) engine | Not built | Adding the native source was blocked by the build sandbox's safety check; needs owner approval |
+| Typed log | Active | Same parser as voice |
+| Follow-up reminders | Active | One local notification on the due date, generic text |
+| Encrypted backup file and verified restore | Active | Manual: save the file to Drive from the picker |
+| Automatic Google Drive backup (drive.file) | Not built | Needs a free Google Cloud project and OAuth client |
+| Google account binding per vault | Not built | Comes with Drive |
+| Fitbit via Health Connect | Not built | |
+| AI providers | Registry only, off | Keys are stored encrypted, never backed up, never used yet |
+| Network access | None | The app has no INTERNET permission in this version |

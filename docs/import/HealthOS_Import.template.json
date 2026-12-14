@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "documents": [
+    {
+      "id": "d1",
+      "path": "originals/REPORT_FILE_NAME.pdf",
+      "language": null,
+      "collectedOn": null,
+      "datePrecision": null,
+      "issuedOn": null,
+      "labName": null,
+      "accession": null,
+      "results": [
+        {
+          "page": 1,
+          "rawRow": "",
+          "rawName": "",
+          "rawValue": "",
+          "qualifier": null,
+          "decimalValue": null,
+          "unit": null,
+          "referenceText": null,
+          "flag": null,
+          "specimen": null,
+          "method": null,
+          "fasting": null
+        }
+      ]
+    }
+  ]
+}

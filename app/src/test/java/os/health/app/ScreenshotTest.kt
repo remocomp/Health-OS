@@ -1,0 +1,107 @@
+package os.health.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import os.health.app.data.Repo
+import os.health.app.importer.LabImporter
+import os.health.app.importer.StageResult
+import os.health.app.vault.Vault
+import os.health.app.ui.*
+import os.health.core.voice.EnglishParser
+import java.io.File
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+/** Renders every main screen with SYNTHETIC data so they can be reviewed before installing. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w400dp-h860dp-xxhdpi")
+class ScreenshotTest {
+    @get:Rule val compose = createComposeRule()
+    private val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
+    private val out = System.getProperty("user.dir") + "/build/screens"
+
+    private fun repo(): Pair<Repo, String> {
+        val repo = Repo(Vault.forTest(ctx, File(ctx.cacheDir, "s" + System.nanoTime())))
+        val imp = LabImporter(repo.vault)
+        val st = imp.stageZip(javaClass.getResourceAsStream("/synthetic/HealthOS_Import_synthetic.zip")!!) as StageResult.Staged
+        imp.commit(st.batchId)
+        val now = ZonedDateTime.of(2026, 12, 14, 8, 30, 0, 0, ZoneId.of("Europe/Lisbon"))
+        listOf("Yesterday at two in the afternoon I drank coffee and last night I woke up at three",
+            "Squat 95 kilos eight reps and my elbow bothered me again", "I'm stressed and I slept badly")
+            .forEach { t -> repo.saveCapture(t, EnglishParser.parse(t, now), now, "typed", "en") }
+        return repo to st.batchId
+    }
+
+    private fun shot(name: String, he: Boolean = true, content: @Composable () -> Unit) {
+        compose.setContent { HealthTheme(he) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content() } } }
+        compose.onRoot().captureRoboImage("$out/$name.png")
+    }
+
+    private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onRoot() = this.onNode(androidx.compose.ui.test.isRoot())
+
+    @Test fun homeIdleHe() = shot("01_home_idle_he") { HomeScreen("החשבון שלי", emptyList(), 0, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
+    @Test fun homeIdleEn() = shot("02_home_idle_en", he = false) { HomeScreen("My account", emptyList(), 0, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
+
+    @Test fun homeActiveHe() {
+        val (r, _) = repo()
+        r.addCareItem("רופא עור", java.time.LocalDate.now().minusDays(1), os.health.core.care.CareOrigin.USER_SCHEDULE)
+        val (cards, total) = homeCards(r, true)
+        shot("03_home_active_he") { HomeScreen("החשבון שלי", HomeRules.order(cards), total, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
+    }
+
+    @Test fun labsHe() { val (r, _) = repo(); shot("04_labs_he") { LabsList(r.analyses(), true, r.reviewQueue().size, {}, {}, {}, {}) } }
+    @Test fun labsEn() { val (r, _) = repo(); shot("05_labs_en", he = false) { LabsList(r.analyses(), false, r.reviewQueue().size, {}, {}, {}, {}) } }
+
+    @Test fun seriesHe() {
+        val (r, _) = repo()
+        val ldl = r.analyses().single { it.series.analyte?.code == "LDL" }
+        shot("06_series_ldl_he") { SeriesDetail(ldl, true, {}, {}) }
+    }
+
+    @Test fun reviewHe() {
+        val (r, _) = repo()
+        val item = reviewItems(r).single()
+        shot("07_review_row_he") { ReviewRowScreen(item, null, true, {}, {}) }
+    }
+
+    @Test fun importPreviewHe() {
+        val repo = Repo(Vault.forTest(ctx, File(ctx.cacheDir, "p" + System.nanoTime())))
+        val st = LabImporter(repo.vault).stageZip(javaClass.getResourceAsStream("/synthetic/HealthOS_Import_synthetic.zip")!!) as StageResult.Staged
+        shot("08_import_preview_he") { ImportPreview(st.summary, true, {}, {}, {}) }
+    }
+
+    @Test fun timelineHe() { val (r, _) = repo(); shot("09_timeline_he") { TimelineScreen(r.timeline(), true) {} } }
+    @Test fun askHe() { val (r, _) = repo(); shot("10_ask_he") { AskScreen(true, { r.search(it) }, r.analyses(), {}, {}, {}, {}) } }
+    @Test fun visitEn() { val (r, _) = repo(); shot("11_visit_summary_en", he = false) { VisitSummaryScreen(buildVisitSummary(r, false), {}, {}) } }
+    @Test fun settingsHe() = shot("12_settings_he") { SettingsScreen(true, true, emptyList(), {}, {}, { true }, {}, {}, {}) }
+    @Test fun recoveryHe() = shot("13_recovery_code_he") { RecoveryCodeScreen("7KQ2-M9XD-4TPA-RW3H-ZC8N-5BVE-JY61-QF0G") { true } }
+    @Test fun welcome() = shot("14_welcome") { WelcomeScreen({}, {}) }
+
+    @Test fun voiceHe() = shot("15_voice_he") {
+        Column(Modifier.fillMaxSize(), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Bottom) {
+            SavedBar(listOf("CAFFEINE", "SLEEP_AWAKENING"), true, {}, {})
+            VoicePanel(VoiceUi.Listening("Yesterday at two in the afternoon I drank coffee"), {}, {}, {}, {}, {})
+        }
+    }
+
+    @Test fun clarifyEn() {
+        val p = EnglishParser.parse("I took five... actually half", ZonedDateTime.now())
+        shot("16_clarify_en", he = false) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { Clarification(p.events.single(), false, { _, _ -> }, {}) } }
+    }
+}
