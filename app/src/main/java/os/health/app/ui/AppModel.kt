@@ -1,0 +1,204 @@
+package os.health.app.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import os.health.app.backup.Archive
+import os.health.app.care.Reminders
+import os.health.app.data.Repo
+import os.health.app.data.RowDecision
+import os.health.app.data.SavedCapture
+import os.health.app.importer.LabImporter
+import os.health.app.importer.StageResult
+import os.health.app.vault.Vault
+import os.health.app.voice.Speech
+import os.health.core.care.CareOrigin
+import os.health.core.voice.EnglishParser
+import os.health.core.voice.ParseResult
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+sealed interface Route {
+    data object Home : Route
+    data object Health : Route
+    data object Timeline : Route
+    data object Ask : Route
+    data object Labs : Route
+    data class Series(val key: String) : Route
+    data object ReviewList : Route
+    data class Review(val rowId: String) : Route
+    data class Source(val sourceId: String, val page: Int, val quote: String?) : Route
+    data class ImportPreview(val batchId: String) : Route
+    data object Prevention : Route
+    data object Settings : Route
+    data object VisitSummary : Route
+}
+
+sealed interface VaultState {
+    data object Loading : VaultState
+    data object None : VaultState
+    data class NewCode(val code: String) : VaultState      // show once, then test it
+    data object Locked : VaultState
+    data class Ready(val repo: Repo) : VaultState
+    data class Failed(val message: String) : VaultState
+}
+
+class AppModel(app: Application) : AndroidViewModel(app) {
+    var state by mutableStateOf<VaultState>(VaultState.Loading); private set
+    var hebrew by mutableStateOf(true); private set
+    val stack = mutableStateListOf<Route>(Route.Home)
+    /** Bumped after every write so screens re-read. */
+    var version by mutableIntStateOf(0); private set
+    var lastSaved by mutableStateOf<Pair<SavedCapture, ParseResult>?>(null)
+    var message by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false)
+
+    private var vault: Vault? = null
+    val repo get() = (state as? VaultState.Ready)?.repo
+    val route get() = stack.last()
+    val speech = Speech(app)
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            state = try {
+                if (Vault.exists(app)) {
+                    Vault.readMeta(app)?.let { hebrew = it.language == "he" }
+                    VaultState.Locked
+                } else VaultState.None
+            } catch (e: Exception) { VaultState.Failed("Could not read the vault") }
+        }
+    }
+
+    fun go(r: Route) { if (r in listOf(Route.Home, Route.Health, Route.Timeline, Route.Ask)) { stack.clear() }; stack += r }
+    fun back(): Boolean { if (stack.size <= 1) return false; stack.removeAt(stack.lastIndex); return true }
+    fun bump() { version++ }
+
+    private fun io(block: suspend () -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        busy = true
+        try { block() } catch (e: Exception) { message = e.message ?: e.javaClass.simpleName } finally { busy = false; version++ }
+    }
+
+    // ---------- vault ----------
+
+    fun createVault(language: String) = io {
+        val (v, code) = Vault.create(getApplication(), language)
+        vault = v; hebrew = language == "he"
+        state = VaultState.NewCode(code)
+    }
+
+    fun confirmRecoveryTest(code: String, typed: String): Boolean {
+        val ok = os.health.core.crypto.VaultCrypto.normalizeRecoveryCode(typed) == os.health.core.crypto.VaultCrypto.normalizeRecoveryCode(code)
+        if (ok) {
+            vault!!.updateMeta { it.copy(recoveryVerified = true) }
+            state = VaultState.Ready(Repo(vault!!))
+        }
+        return ok
+    }
+
+    fun unlocked() = io {
+        val v = vault ?: Vault.open(getApplication()).also { vault = it }
+        hebrew = v.meta.language == "he"
+        val repo = Repo(v)
+        Reminders.reconcile(getApplication(), repo)
+        state = VaultState.Ready(repo)
+    }
+
+    fun lock() { if (state is VaultState.Ready) state = VaultState.Locked }
+
+    fun setLanguage(he: Boolean) = io { vault?.updateMeta { it.copy(language = if (he) "he" else "en") }; hebrew = he }
+
+    fun restore(uri: Uri, code: String) = io {
+        val v = Archive.restore(getApplication(), uri, code)
+        vault = v; hebrew = v.meta.language == "he"
+        val repo = Repo(v)
+        Reminders.reconcile(getApplication(), repo)
+        state = VaultState.Ready(repo)
+        message = if (hebrew) "השחזור הושלם ואומת" else "Restore complete and verified"
+    }
+
+    fun backup(uri: Uri) = io {
+        val n = Archive.export(getApplication(), vault!!, uri)
+        message = if (hebrew) "גיבוי מוצפן נשמר ($n פריטים)" else "Encrypted backup saved ($n items)"
+    }
+
+    // ---------- labs ----------
+
+    fun importFile(uri: Uri) = io {
+        val r = repo ?: return@io
+        val cr = getApplication<Application>().contentResolver
+        val name = uri.lastPathSegment.orEmpty().lowercase()
+        val importer = LabImporter(r.vault)
+        val result = cr.openInputStream(uri)!!.use { input ->
+            val all = input.readBytes()
+            val head = all.copyOf(minOf(4, all.size))
+            if (head.size == 4 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()) importer.stageZip(all.inputStream())
+            else if (name.endsWith(".json") || all.firstOrNull() == '{'.code.toByte()) importer.stageJson(all.decodeToString())
+            else StageResult.Rejected(listOf(if (hebrew) "כרגע אפשר לייבא קובץ ZIP או JSON בפורמט HealthOS_Import" else "For now, import a HealthOS_Import ZIP or JSON file"))
+        }
+        when (result) {
+            is StageResult.Staged -> withContext(Dispatchers.Main) { go(Route.ImportPreview(result.batchId)) }
+            is StageResult.Rejected -> message = result.errors.take(5).joinToString("\n")
+        }
+    }
+
+    fun commitBatch(batchId: String) = io {
+        val r = repo ?: return@io
+        LabImporter(r.vault).commit(batchId)
+        // A verified report can complete matching reminders, only test by test.
+        val analytes = r.db.labs().resultsOfBatch(batchId).filter { it.reviewState == "VERIFIED" }.mapNotNull { it.analyteCode }.toSet()
+        os.health.core.care.CareSchedule.completedBy(r.db.care().all().map(r::toCore), analytes).forEach { r.complete(it.id) }
+        withContext(Dispatchers.Main) { stack.clear(); stack += Route.Home; stack += Route.Labs }
+    }
+
+    fun discardBatch(batchId: String) = io {
+        LabImporter(repo!!.vault).rollback(batchId)
+        withContext(Dispatchers.Main) { back() }
+    }
+
+    fun resolve(rowId: String, d: RowDecision) = io {
+        repo!!.resolve(rowId, d)
+        withContext(Dispatchers.Main) { back() }
+    }
+
+    // ---------- logs ----------
+
+    fun parse(text: String): ParseResult = EnglishParser.parse(text, ZonedDateTime.now(ZoneId.of(repo?.vault?.meta?.zone ?: "Europe/Lisbon")))
+
+    fun saveLog(text: String, recognizer: String) = io {
+        val r = repo ?: return@io
+        val now = ZonedDateTime.now(r.zone)
+        val p = EnglishParser.parse(text, now)
+        val saved = r.saveCapture(text, p, now, recognizer, "en")
+        saved.careItemId?.let { Reminders.schedule(getApplication(), r, it) }
+        lastSaved = saved to p
+    }
+
+    fun undoLast() = io {
+        val (s, _) = lastSaved ?: return@io
+        repo!!.undoCapture(s)
+        s.careItemId?.let { Reminders.cancel(getApplication(), it) }
+        lastSaved = null
+    }
+
+    fun confirmEvent(id: String, update: Map<String, String>, shiftDays: Long = 0) = io { repo!!.confirmEvent(id, update, shiftDays) }
+    fun deleteLog(sourceId: String) = io { repo!!.deleteEventsOfSource(sourceId); withContext(Dispatchers.Main) { back() } }
+
+    fun addCare(title: String, due: LocalDate?) = io {
+        val r = repo!!
+        val id = r.addCareItem(title, due, CareOrigin.USER_SCHEDULE)
+        Reminders.schedule(getApplication(), r, id)
+    }
+
+    fun snooze(id: String) = io { repo!!.snooze(id, LocalDate.now(repo!!.zone).plusDays(7)); Reminders.schedule(getApplication(), repo!!, id) }
+    fun complete(id: String) = io { repo!!.complete(id); Reminders.cancel(getApplication(), id) }
+}

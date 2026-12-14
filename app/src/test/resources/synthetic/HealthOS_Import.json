@@ -1,0 +1,293 @@
+{
+  "schemaVersion": 1,
+  "documents": [
+    {
+      "id": "pt-2025-03",
+      "path": "originals/laboratorio-exemplo-2025-03-10.pdf",
+      "language": "pt",
+      "collectedOn": "2025-03-10",
+      "datePrecision": "day",
+      "issuedOn": "2025-03-12",
+      "labName": "Laboratório Exemplo (sintético)",
+      "accession": "SYN-0001",
+      "results": [
+        {
+          "page": 1,
+          "rawRow": "Glicose 92 mg/dL 70–99",
+          "rawName": "Glicose",
+          "rawValue": "92",
+          "qualifier": "=",
+          "decimalValue": "92",
+          "unit": "mg/dL",
+          "referenceText": "70–99",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "Colesterol Total 5,2 mmol/L < 5,2",
+          "rawName": "Colesterol Total",
+          "rawValue": "5,2",
+          "qualifier": "=",
+          "decimalValue": "5.2",
+          "unit": "mmol/L",
+          "referenceText": "< 5,2",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "Colesterol LDL 3,1 mmol/L < 3,0",
+          "rawName": "Colesterol LDL",
+          "rawValue": "3,1",
+          "qualifier": "=",
+          "decimalValue": "3.1",
+          "unit": "mmol/L",
+          "referenceText": "< 3,0",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "Colesterol HDL 1,4 mmol/L > 1,0",
+          "rawName": "Colesterol HDL",
+          "rawValue": "1,4",
+          "qualifier": "=",
+          "decimalValue": "1.4",
+          "unit": "mmol/L",
+          "referenceText": "> 1,0",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "Triglicéridos 1,1 mmol/L < 1,7",
+          "rawName": "Triglicéridos",
+          "rawValue": "1,1",
+          "qualifier": "=",
+          "decimalValue": "1.1",
+          "unit": "mmol/L",
+          "referenceText": "< 1,7",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "25-Hidroxivitamina D 58 nmol/L 75–250",
+          "rawName": "25-Hidroxivitamina D",
+          "rawValue": "58",
+          "qualifier": "=",
+          "decimalValue": "58",
+          "unit": "nmol/L",
+          "referenceText": "75–250",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "Ferritina 85 ng/mL 30–400",
+          "rawName": "Ferritina",
+          "rawValue": "85",
+          "qualifier": "=",
+          "decimalValue": "85",
+          "unit": "ng/mL",
+          "referenceText": "30–400",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "Creatinina 0,95 mg/dL 0,70–1,20",
+          "rawName": "Creatinina",
+          "rawValue": "0,95",
+          "qualifier": "=",
+          "decimalValue": "0.95",
+          "unit": "mg/dL",
+          "referenceText": "0,70–1,20",
+          "specimen": null,
+          "method": null
+        }
+      ]
+    },
+    {
+      "id": "en-2025-09",
+      "path": "originals/example-lab-2025-09-18.pdf",
+      "language": "en",
+      "collectedOn": "2025-09-18",
+      "datePrecision": "day",
+      "issuedOn": "2025-09-19",
+      "labName": "Example Diagnostics (synthetic)",
+      "accession": "SYN-0002",
+      "results": [
+        {
+          "page": 1,
+          "rawRow": "Glucose 96 mg/dL 70-99",
+          "rawName": "Glucose",
+          "rawValue": "96",
+          "qualifier": "=",
+          "decimalValue": "96",
+          "unit": "mg/dL",
+          "referenceText": "70-99",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "Total cholesterol 205 mg/dL <200",
+          "rawName": "Total cholesterol",
+          "rawValue": "205",
+          "qualifier": "=",
+          "decimalValue": "205",
+          "unit": "mg/dL",
+          "referenceText": "<200",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "LDL cholesterol 128 mg/dL <100",
+          "rawName": "LDL cholesterol",
+          "rawValue": "128",
+          "qualifier": "=",
+          "decimalValue": "128",
+          "unit": "mg/dL",
+          "referenceText": "<100",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "HDL cholesterol 52 mg/dL >40",
+          "rawName": "HDL cholesterol",
+          "rawValue": "52",
+          "qualifier": "=",
+          "decimalValue": "52",
+          "unit": "mg/dL",
+          "referenceText": ">40",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "Triglycerides 110 mg/dL <150",
+          "rawName": "Triglycerides",
+          "rawValue": "110",
+          "qualifier": "=",
+          "decimalValue": "110",
+          "unit": "mg/dL",
+          "referenceText": "<150",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "Vitamin D 25-hydroxy 31 ng/mL 30-100",
+          "rawName": "Vitamin D 25-hydroxy",
+          "rawValue": "31",
+          "qualifier": "=",
+          "decimalValue": "31",
+          "unit": "ng/mL",
+          "referenceText": "30-100",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "HbA1c 5.4 % 4.0-5.6",
+          "rawName": "HbA1c",
+          "rawValue": "5.4",
+          "qualifier": "=",
+          "decimalValue": "54",
+          "unit": "%",
+          "referenceText": "4.0-5.6",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "Ferritin <5 ng/mL 30-400",
+          "rawName": "Ferritin",
+          "rawValue": "<5",
+          "qualifier": "<",
+          "decimalValue": "5",
+          "unit": "ng/mL",
+          "referenceText": "30-400",
+          "specimen": null,
+          "method": null
+        }
+      ]
+    },
+    {
+      "id": "he-2026-02",
+      "path": "originals/maabada-dugma-2026-02-20.pdf",
+      "language": "he",
+      "collectedOn": "2026-02-20",
+      "datePrecision": "day",
+      "issuedOn": "2026-02-22",
+      "labName": "מעבדה לדוגמה (סינתטי)",
+      "accession": "SYN-0003",
+      "results": [
+        {
+          "page": 1,
+          "rawRow": "גלוקוז 94 mg/dL 70-100",
+          "rawName": "גלוקוז",
+          "rawValue": "94",
+          "qualifier": "=",
+          "decimalValue": "94",
+          "unit": "mg/dL",
+          "referenceText": "70-100",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "כולסטרול LDL 118 mg/dL <100",
+          "rawName": "כולסטרול LDL",
+          "rawValue": "118",
+          "qualifier": "=",
+          "decimalValue": "118",
+          "unit": "mg/dL",
+          "referenceText": "<100",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "כולסטרול HDL 55 mg/dL >40",
+          "rawName": "כולסטרול HDL",
+          "rawValue": "55",
+          "qualifier": "=",
+          "decimalValue": "55",
+          "unit": "mg/dL",
+          "referenceText": ">40",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "ויטמין D 34 ng/mL 30-100",
+          "rawName": "ויטמין D",
+          "rawValue": "34",
+          "qualifier": "=",
+          "decimalValue": "34",
+          "unit": "ng/mL",
+          "referenceText": "30-100",
+          "specimen": null,
+          "method": null
+        },
+        {
+          "page": 1,
+          "rawRow": "המוגלובין מסוכרר 5.5 % 4.0-5.6",
+          "rawName": "המוגלובין מסוכרר",
+          "rawValue": "5.5",
+          "qualifier": "=",
+          "decimalValue": "5.5",
+          "unit": "%",
+          "referenceText": "4.0-5.6",
+          "specimen": null,
+          "method": null
+        }
+      ]
+    }
+  ]
+}

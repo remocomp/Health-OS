@@ -1,0 +1,248 @@
+package os.health.app.data
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import os.health.app.vault.Vault
+import os.health.core.care.CareItem
+import os.health.core.care.CareOrigin
+import os.health.core.care.CareSchedule
+import os.health.core.labs.Analytes
+import os.health.core.labs.DatePrecision
+import os.health.core.labs.LabPoint
+import os.health.core.labs.LabSeries
+import os.health.core.labs.LabValue
+import os.health.core.labs.NumberReader
+import os.health.core.labs.ParsedNumber
+import os.health.core.labs.Qualifier
+import os.health.core.labs.SeriesAnalysis
+import os.health.core.labs.SeriesAnalyzer
+import os.health.core.labs.SeriesBuilder
+import os.health.core.voice.EventKind
+import os.health.core.voice.ParseResult
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.UUID
+
+/** Review decisions for one extracted row. Each creates a new revision; the old row is kept. */
+sealed interface RowDecision {
+    data class Accept(val value: String, val qualifier: String, val unit: String?) : RowDecision
+    data object TextOnly : RowDecision
+    data object Reject : RowDecision
+    /** For a conflict: this row supersedes the other rows for the same test and date. */
+    data object KeepThisOne : RowDecision
+}
+
+data class SavedCapture(val sourceId: String, val eventIds: List<String>, val careItemId: String?, val labels: List<String>)
+
+data class TimelineEntry(
+    val id: String,
+    val at: ZonedDateTime?,
+    val approximate: Boolean,
+    val kind: String,
+    val title: String,
+    val detail: String,
+    val sourceId: String?,
+    val resultId: String? = null,
+)
+
+class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMillis) {
+    val db get() = vault.db
+    val zone: ZoneId get() = ZoneId.of(vault.meta.zone)
+    private val json = Json { ignoreUnknownKeys = true }
+
+    // ---------------- labs ----------------
+
+    fun verifiedPoints(): List<LabPoint> {
+        val reports = db.labs().allReports().associateBy { it.id }
+        return db.labs().allResults().filter { it.reviewState == "VERIFIED" || it.reviewState == "TEXT_ONLY" }.mapNotNull { r ->
+            val rep = reports[r.reportId] ?: return@mapNotNull null
+            val prec = when (rep.datePrecision) { "day" -> DatePrecision.DAY; "month" -> DatePrecision.MONTH; "year" -> DatePrecision.YEAR; else -> DatePrecision.UNKNOWN }
+            val date = rep.collectedOn?.let { when (prec) {
+                DatePrecision.DAY -> LocalDate.parse(it)
+                DatePrecision.MONTH -> LocalDate.parse("$it-01")
+                DatePrecision.YEAR -> LocalDate.parse("$it-01-01")
+                else -> null
+            } }
+            LabPoint(r.id, r.rawName, r.analyteCode, date, prec, valueOf(r), r.unit, r.specimen, r.method, rep.labName, r.referenceText)
+        }
+    }
+
+    private fun valueOf(r: LabResultEntity): LabValue {
+        if (r.reviewState == "TEXT_ONLY") return LabValue(null, null, r.rawValue)
+        val n = r.decimalValue?.let { try { BigDecimal(it) } catch (e: Exception) { null } }
+        return if (n != null) LabValue(Qualifier.fromSymbol(r.qualifier) ?: Qualifier.EQ, n, r.rawValue)
+        else LabValue(null, null, r.rawValue)
+    }
+
+    fun series(): List<LabSeries> = SeriesBuilder.build(verifiedPoints())
+    fun analyses(): List<SeriesAnalysis> = series().map { SeriesAnalyzer.analyze(it) }
+
+    fun reviewQueue(): List<LabResultEntity> =
+        db.labs().allResults().filter { it.reviewState == "NEEDS_REVIEW" || it.reviewState == "CONFLICT" }
+            .filter { r -> db.labs().batch(db.labs().report(r.reportId)?.batchId ?: "")?.state == "COMMITTED" }
+
+    fun resolve(rowId: String, decision: RowDecision) {
+        val dao = db.labs()
+        db.runInTransaction {
+            val old = dao.result(rowId) ?: return@runInTransaction
+            val base = old.copy(id = UUID.randomUUID().toString(), revision = old.revision + 1, supersedes = old.id,
+                recordedAt = now(), issues = "")
+            when (decision) {
+                is RowDecision.Accept -> {
+                    require(NumberReader.read(decision.value) is ParsedNumber.Ok) { "not a number" }
+                    val v = (NumberReader.read(decision.value) as ParsedNumber.Ok).value.toPlainString()
+                    dao.insertResult(base.copy(decimalValue = v, qualifier = decision.qualifier, unit = decision.unit,
+                        analyteCode = old.analyteCode ?: Analytes.match(old.rawName)?.code, reviewState = "VERIFIED"))
+                }
+                RowDecision.TextOnly -> dao.insertResult(base.copy(reviewState = "TEXT_ONLY", decimalValue = null))
+                RowDecision.Reject -> dao.insertResult(base.copy(reviewState = "REJECTED"))
+                RowDecision.KeepThisOne -> {
+                    val report = dao.report(old.reportId)
+                    val reports = dao.allReports().associateBy { it.id }
+                    val key = old.analyteCode ?: Analytes.normalizeName(old.rawName)
+                    dao.allResults().filter { it.id != old.id && it.reviewState in setOf("VERIFIED", "CONFLICT", "NEEDS_REVIEW") &&
+                        (it.analyteCode ?: Analytes.normalizeName(it.rawName)) == key &&
+                        reports[it.reportId]?.collectedOn == report?.collectedOn }
+                        .forEach { dao.updateResult(it.copy(reviewState = "SUPERSEDED")) }
+                    dao.insertResult(base.copy(reviewState = if (old.issues.isBlank() || old.issues == "") "VERIFIED" else "NEEDS_REVIEW",
+                        issues = old.issues))
+                }
+            }
+            dao.updateResult(old.copy(reviewState = "SUPERSEDED"))
+        }
+    }
+
+    // ---------------- voice / typed logs ----------------
+
+    fun saveCapture(text: String, parse: ParseResult, capturedAt: ZonedDateTime, recognizer: String, language: String): SavedCapture {
+        val sourceId = UUID.randomUUID().toString()
+        val ids = mutableListOf<String>()
+        var careId: String? = null
+        val labels = mutableListOf<String>()
+        db.runInTransaction {
+            val ev = db.events()
+            ev.insertSource(SourceEntity(sourceId, vault.id, if (recognizer == "typed") "TYPED" else "TRANSCRIPT", null, null,
+                "text/plain", null, null, now(), capturedAt.zone.id))
+            ev.insertTranscript(TranscriptEntity(sourceId, vault.id, text, null, language, capturedAt.toInstant().toEpochMilli(),
+                capturedAt.zone.id, parse.parserVersion, recognizer))
+            for (e in parse.events) {
+                val id = UUID.randomUUID().toString(); ids += id
+                val payload = JsonObject(e.payload.filterKeys { it != "_text" }.mapValues { JsonPrimitive(it.value) })
+                ev.insertEvent(EventEntity(id, vault.id, sourceId, e.kind.name, e.assertion.name, e.time.at?.toInstant()?.toEpochMilli(),
+                    (e.time.at?.zone ?: capturedAt.zone).id, e.time.precision.name, e.time.assumption, payload.toString(),
+                    e.span.first, e.span.last + 1, e.subjective, if (e.confirm != null) "NEEDS_CONFIRMATION" else "SAVED",
+                    e.confirm?.name, recordedAt = now()))
+                labels += e.kind.name
+            }
+            parse.followUp?.let { f ->
+                val visitDay = parse.events.firstOrNull { it.kind == EventKind.CARE_VISIT }?.time?.at?.toLocalDate() ?: capturedAt.toLocalDate()
+                val due = if (f.monthsAfter != null) CareSchedule.addMonths(visitDay, f.monthsAfter!!) else CareSchedule.addWeeks(visitDay, f.weeksAfter!!)
+                careId = UUID.randomUUID().toString()
+                // Close an open item of the same kind, then schedule the next one (one reminder, no repeat).
+                db.care().all().filter { !it.done && it.title.equals(f.visitType, true) }.forEach { db.care().upsert(it.copy(done = true, recordedAt = now())) }
+                db.care().upsert(CareItemEntity(careId!!, vault.id, f.visitType, CareOrigin.USER_SCHEDULE.name, "", due.toString(), null, null,
+                    done = false, approved = true, evidenceEventId = ids.firstOrNull(), recordedAt = now(), zone = capturedAt.zone.id))
+                labels += "FOLLOW_UP"
+            }
+        }
+        return SavedCapture(sourceId, ids, careId, labels.distinct())
+    }
+
+    /** Undo removes the events and any follow-up created by that capture. The transcript stays. */
+    fun undoCapture(saved: SavedCapture) {
+        db.runInTransaction {
+            db.events().setDeletedForSource(saved.sourceId, true)
+            saved.careItemId?.let { db.care().delete(it) }
+        }
+    }
+
+    fun deleteEventsOfSource(sourceId: String) = db.events().setDeletedForSource(sourceId, true)
+
+    fun pendingConfirmations(): List<EventEntity> = db.events().allEvents().filter { !it.deleted && it.reviewState == "NEEDS_CONFIRMATION" }
+
+    fun confirmEvent(eventId: String, payloadUpdate: Map<String, String>, shiftDays: Long = 0) {
+        val e = db.events().allEvents().firstOrNull { it.id == eventId } ?: return
+        val obj = json.parseToJsonElement(e.payloadJson).jsonObject.toMutableMap()
+        payloadUpdate.forEach { (k, v) -> obj[k] = JsonPrimitive(v) }
+        db.runInTransaction {
+            db.events().updateEvent(e.copy(deleted = true))
+            val start = e.startAt?.let { ZonedDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.of(e.zone)).plusDays(shiftDays).toInstant().toEpochMilli() }
+            db.events().insertEvent(e.copy(id = UUID.randomUUID().toString(), payloadJson = JsonObject(obj).toString(), startAt = start,
+                reviewState = "SAVED", confirmReason = null, revision = e.revision + 1, supersedes = e.id, recordedAt = now()))
+        }
+    }
+
+    fun payload(e: EventEntity): Map<String, String> =
+        json.parseToJsonElement(e.payloadJson).jsonObject.mapValues { it.value.jsonPrimitive.content }
+
+    // ---------------- care ----------------
+
+    fun addCareItem(title: String, due: LocalDate?, origin: CareOrigin, requiredAnalytes: Set<String> = emptySet()): String {
+        val id = UUID.randomUUID().toString()
+        db.care().upsert(CareItemEntity(id, vault.id, title, origin.name, requiredAnalytes.joinToString(","), due?.toString(), null, null,
+            false, approved = due != null, evidenceEventId = null, recordedAt = now(), zone = vault.meta.zone))
+        return id
+    }
+
+    fun toCore(c: CareItemEntity) = CareItem(c.id, c.title, CareOrigin.valueOf(c.origin),
+        c.requiredAnalytes.split(',').filter { it.isNotBlank() }.toSet(), c.due?.let(LocalDate::parse), c.recurrenceMonths,
+        c.snoozedUntil?.let(LocalDate::parse), c.done, c.approved)
+
+    fun snooze(id: String, until: LocalDate) { db.care().item(id)?.let { db.care().upsert(it.copy(snoozedUntil = until.toString())) } }
+    fun complete(id: String) { db.care().item(id)?.let { db.care().upsert(it.copy(done = true)) } }
+
+    // ---------------- timeline and search ----------------
+
+    fun timeline(): List<TimelineEntry> {
+        val out = mutableListOf<TimelineEntry>()
+        val transcripts = db.events().allTranscripts().associateBy { it.sourceId }
+        for (e in db.events().allEvents().filter { !it.deleted }) {
+            val p = payload(e)
+            val t = transcripts[e.sourceId]
+            out += TimelineEntry(e.id, e.startAt?.let { ZonedDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.of(e.zone)) },
+                e.precision != "MINUTE" && e.precision != "HOUR", e.kind, e.kind,
+                t?.original?.let { safeSub(it, e.spanStart, e.spanEnd) } ?: p.entries.joinToString { "${it.key}: ${it.value}" },
+                e.sourceId)
+        }
+        val reports = db.labs().allReports()
+        val committed = db.labs().allBatches().filter { it.state == "COMMITTED" }.map { it.id }.toSet()
+        for (r in reports.filter { it.batchId in committed }) {
+            val rows = db.labs().allResults().count { it.reportId == r.id && it.reviewState == "VERIFIED" }
+            val date = r.collectedOn?.let { if (r.datePrecision == "day") LocalDate.parse(it) else null }
+            out += TimelineEntry(r.id, date?.atStartOfDay(zone), r.datePrecision != "day", "LAB_REPORT",
+                r.labName ?: "Lab report", "$rows · ${r.collectedOn ?: "?"}", r.sourceId)
+        }
+        return out.sortedWith(compareByDescending<TimelineEntry> { it.at?.toInstant() ?: Instant.EPOCH })
+    }
+
+    private fun safeSub(s: String, a: Int, b: Int) = if (a in 0..b && b <= s.length) s.substring(a, b) else s
+
+    data class Hit(val title: String, val detail: String, val sourceId: String?, val resultId: String?, val date: String?)
+
+    /** Factual search. Writes nothing. */
+    fun search(query: String): List<Hit> {
+        val q = Analytes.normalizeName(query)
+        if (q.isBlank()) return emptyList()
+        val words = q.split(' ').filter { it.length > 1 }
+        fun matches(s: String) = Analytes.normalizeName(s).let { n -> words.all { n.contains(it) } }
+        val hits = mutableListOf<Hit>()
+        val reports = db.labs().allReports().associateBy { it.id }
+        val analyteHit = Analytes.match(query)
+        db.labs().allResults().filter { it.reviewState == "VERIFIED" || it.reviewState == "TEXT_ONLY" }
+            .filter { matches(it.rawRow) || matches(it.rawName) || (analyteHit != null && it.analyteCode == analyteHit.code) }
+            .forEach { r -> val rep = reports[r.reportId]
+                hits += Hit(r.rawName, r.rawRow, rep?.sourceId, r.id, rep?.collectedOn) }
+        val transcripts = db.events().allTranscripts()
+        transcripts.filter { matches(it.original) }.forEach { t ->
+            hits += Hit(t.original.take(60), t.original, t.sourceId, null,
+                ZonedDateTime.ofInstant(Instant.ofEpochMilli(t.capturedAt), ZoneId.of(t.zone)).toLocalDate().toString())
+        }
+        return hits.sortedByDescending { it.date ?: "" }
+    }
+}

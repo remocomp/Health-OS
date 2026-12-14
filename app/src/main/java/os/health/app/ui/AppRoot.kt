@@ -1,0 +1,323 @@
+package os.health.app.ui
+
+import android.Manifest
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color as AColor
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import os.health.app.data.Repo
+import os.health.app.importer.LabImporter
+import os.health.app.vault.ProviderStore
+import os.health.app.voice.Speech
+import os.health.core.care.CareSchedule
+import os.health.core.care.CareStatus
+import java.io.File
+import java.time.LocalDate
+import java.util.UUID
+
+@Composable
+fun AppRoot(m: AppModel, requestUnlock: () -> Unit) {
+    HealthTheme(m.hebrew) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            when (val s = m.state) {
+                VaultState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                VaultState.None -> Onboarding(m)
+                is VaultState.NewCode -> RecoveryCodeScreen(s.code) { m.confirmRecoveryTest(s.code, it) }
+                VaultState.Locked -> LockedScreen(requestUnlock)
+                is VaultState.Failed -> Text(s.message, Modifier.padding(24.dp))
+                is VaultState.Ready -> Main(m, s.repo)
+            }
+            m.message?.let { msg ->
+                AlertDialog(onDismissRequest = { m.message = null }, confirmButton = { TextButton({ m.message = null }) { Text(tr("OK", "הבנתי")) } },
+                    text = { Text(msg) })
+            }
+        }
+    }
+}
+
+private val Int.dp get() = androidx.compose.ui.unit.Dp(this.toFloat())
+
+@Composable
+private fun Onboarding(m: AppModel) {
+    var restoring by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) m.restore(uri, code) }
+    if (!restoring) WelcomeScreen(onCreate = m::createVault, onRestore = { restoring = true })
+    else RestoreScreen(onPick = { code = it; pick.launch(arrayOf("*/*")) }, onBack = { restoring = false })
+}
+
+@Composable
+private fun Main(m: AppModel, repo: Repo) {
+    val ctx = LocalContext.current
+    val he = m.hebrew
+    var voice by remember { mutableStateOf<VoiceUi?>(null) }
+    var clarifyIndex by remember { mutableStateOf(-1) }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) m.importFile(uri) }
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> if (uri != null) m.backup(uri) }
+    val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun askNotifications() { if (Build.VERSION.SDK_INT >= 33) notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+
+    fun startListening() {
+        if (!m.speech.available()) {
+            voice = VoiceUi.Failed(if (he) "זיהוי דיבור על המכשיר לא זמין בטלפון הזה. אפשר להקליד." else "On-device speech recognition is not available on this phone. You can type.")
+            return
+        }
+        voice = VoiceUi.Listening("")
+        m.speech.start { e ->
+            when (e) {
+                is Speech.Event.Partial -> voice = VoiceUi.Listening(e.text)
+                is Speech.Event.Final -> {
+                    m.speech.stopAndRelease()
+                    if (e.text.isBlank()) voice = VoiceUi.Failed(if (he) "לא נקלט דיבור." else "No speech was captured.")
+                    else { voice = null; m.saveLog(e.text, m.speech.engineName); clarifyIndex = 0 }
+                }
+                Speech.Event.ModelMissing -> {
+                    m.speech.requestModelDownload()
+                    voice = VoiceUi.Failed(if (he) "מודל הדיבור באנגלית יורד לטלפון. נסה/י שוב בעוד רגע." else "The English speech model is downloading to the phone. Try again in a moment.")
+                }
+                is Speech.Event.Error -> voice = VoiceUi.Failed(if (he) "הזיהוי נכשל (${e.code})." else "Recognition failed (${e.code}).")
+            }
+        }
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startListening() else voice = VoiceUi.Failed(if (he) "אין הרשאת מיקרופון. אפשר להקליד." else "No microphone permission. You can type.")
+    }
+    fun onMic() = micPermission.launch(Manifest.permission.RECORD_AUDIO)
+
+    BackHandler(enabled = m.stack.size > 1 || voice != null) { if (voice != null) { m.speech.cancel(); voice = null } else m.back() }
+
+    val topLevel = m.route in listOf(Route.Home, Route.Health, Route.Timeline, Route.Ask)
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            Column {
+                voice?.let { v ->
+                    VoicePanel(v, onStop = { m.speech.stop() }, onCancel = { m.speech.cancel(); voice = null }, onRetry = { startListening() },
+                        onType = { m.speech.cancel(); voice = VoiceUi.Typing(it) },
+                        onSaveTyped = { voice = null; m.saveLog(it, "typed"); clarifyIndex = 0 })
+                }
+                m.lastSaved?.let { (saved, parse) ->
+                    val pending = parse.events.withIndex().filter { it.value.confirm != null }
+                    if (clarifyIndex >= 0 && (parse.mentionsOtherPerson || pending.isNotEmpty())) {
+                        val first = pending.firstOrNull()
+                        Clarification(first?.value ?: parse.events.firstOrNull() ?: return@let, parse.mentionsOtherPerson && first == null,
+                            onAnswer = { upd, shift -> first?.let { m.confirmEvent(saved.eventIds[it.index], upd, shift) }; clarifyIndex = -1 },
+                            onLater = { clarifyIndex = -1 })
+                    }
+                    if (saved.labels.isNotEmpty()) SavedBar(saved.labels, he, onUndo = { m.undoLast(); clarifyIndex = -1 }, onDismiss = { m.lastSaved = null })
+                    if (saved.careItemId != null) androidx.compose.runtime.LaunchedEffect(saved.careItemId) { askNotifications() }
+                }
+                if (topLevel && voice == null) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    listOf(Triple(Route.Home, Icons.Filled.Home, tr("Home", "בית")), Triple(Route.Health, Icons.Filled.FavoriteBorder, tr("Health", "בריאות")),
+                        Triple(Route.Timeline, Icons.AutoMirrored.Filled.List, tr("Timeline", "ציר זמן")), Triple(Route.Ask, Icons.Filled.Search, tr("Ask", "שאלה")))
+                        .forEach { (r, icon, label) ->
+                            NavigationBarItem(selected = m.route == r, onClick = { m.go(r) }, icon = { Icon(icon, null) }, label = { Text(label) })
+                        }
+                }
+            }
+        },
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            Screen(m, repo, m.route, onMic = { onMic() }, onWrite = { voice = VoiceUi.Typing("") },
+                onUpload = { importLauncher.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "*/*")) },
+                onBackup = { backupLauncher.launch("HealthOS-backup-${LocalDate.now()}.hosbak") },
+                onAddCare = { t, d -> m.addCare(t, d); askNotifications() },
+                share = { text ->
+                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+                })
+            if (m.busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        }
+    }
+}
+
+@Composable
+private fun Screen(
+    m: AppModel, repo: Repo, route: Route, onMic: () -> Unit, onWrite: () -> Unit, onUpload: () -> Unit, onBackup: () -> Unit,
+    onAddCare: (String, LocalDate?) -> Unit, share: (String) -> Unit,
+) {
+    val he = m.hebrew
+    val v = m.version
+    @Composable fun <T> load(key: Any?, initial: T, f: () -> T): T =
+        produceState(initial, v, key) { value = withContext(Dispatchers.IO) { f() } }.value
+
+    when (route) {
+        Route.Home -> {
+            val data = load(route, emptyList<HomeCard>() to 0) { homeCards(repo, he) }
+            HomeScreen(if (he) "החשבון שלי" else "My account", HomeRules.order(data.first), data.second, onMic, onUpload, onWrite,
+                onShortcut = { m.go(Route.Home); m.stack += it },
+                onCard = { c -> when (val t = c.target) { is Route -> m.stack += t; is String -> m.complete(t) } },
+                onSnooze = { c -> (c.target as? String)?.let(m::snooze) },
+                onSeeAll = { m.stack += Route.ReviewList }, onLock = m::lock, onSettings = { m.stack += Route.Settings })
+        }
+        Route.Health -> {
+            val sections = load(route, emptyList<HubSection>()) {
+                val out = mutableListOf<HubSection>()
+                val labs = repo.verifiedPoints().size
+                if (labs > 0) out += HubSection(if (he) "בדיקות" else "Labs", labs, Route.Labs)
+                val care = repo.db.care().all().size
+                if (care > 0) out += HubSection(if (he) "מעקב מונע" else "Prevention", care, Route.Prevention)
+                val logs = repo.db.events().allEvents().count { !it.deleted }
+                if (logs > 0) out += HubSection(if (he) "רישומים (תסמינים, שינה, הרגלים)" else "Logs (symptoms, sleep, habits)", logs, Route.Timeline)
+                out
+            }
+            HealthHub(sections, { m.stack += it }, onUpload, onWrite)
+        }
+        Route.Labs -> {
+            val data = load(route, Pair(emptyList<os.health.core.labs.SeriesAnalysis>(), 0)) { repo.analyses() to repo.reviewQueue().size }
+            LabsList(data.first, he, data.second, { m.stack += Route.Series(it) }, { m.stack += Route.ReviewList }, onUpload, { m.back() })
+        }
+        is Route.Series -> {
+            val a = load(route, null as os.health.core.labs.SeriesAnalysis?) { repo.analyses().firstOrNull { it.series.key == route.key } }
+            if (a != null) SeriesDetail(a, he, onPoint = { p ->
+                val r = repo.db.labs().result(p.source.id)
+                val rep = r?.let { repo.db.labs().report(it.reportId) }
+                if (rep?.sourceId != null) m.stack += Route.Source(rep.sourceId, r.page, r.rawRow)
+                else m.message = if (he) "הקובץ המקורי ממתין: ${r?.rawRow}" else "Original file pending: ${r?.rawRow}"
+            }, onBack = { m.back() })
+        }
+        Route.ReviewList -> {
+            val items = load(route, emptyList<ReviewItem>()) { reviewItems(repo) }
+            ReviewList(items, he, { m.stack += Route.Review(it) }, { m.back() })
+        }
+        is Route.Review -> {
+            val data = load(route, null as Pair<ReviewItem, Bitmap?>?) {
+                val r = repo.db.labs().result(route.rowId) ?: return@load null
+                val rep = repo.db.labs().report(r.reportId)
+                ReviewItem(r, rep) to rep?.sourceId?.let { renderPage(m, repo, it, r.page) }
+            }
+            if (data != null) ReviewRowScreen(data.first, data.second, he, { m.resolve(route.rowId, it) }, { m.back() })
+        }
+        is Route.Source -> {
+            val data = load(route, null as Pair<Bitmap?, String?>?) {
+                val t = repo.db.events().transcript(route.sourceId)
+                (if (t == null) renderPage(m, repo, route.sourceId, route.page) else null) to t?.original
+            }
+            Column {
+                SourceViewer(data?.first, route.page, route.quote, data?.second) { m.back() }
+            }
+            if (data?.second != null) TextButton(onClick = { m.deleteLog(route.sourceId) }, modifier = Modifier.padding(16.dp)) {
+                Text(tr("Delete the entries from this log", "מחיקת הרשומות מהרישום הזה"))
+            }
+        }
+        is Route.ImportPreview -> {
+            val s = load(route, null as os.health.app.importer.BatchSummary?) { LabImporter(repo.vault).summary(route.batchId) }
+            if (s != null) ImportPreview(s, he, { m.commitBatch(route.batchId) }, { m.discardBatch(route.batchId) }, { m.back() })
+        }
+        Route.Prevention -> {
+            val items = load(route, emptyList<CareRow>()) {
+                val today = LocalDate.now(repo.zone)
+                repo.db.care().all().map { c -> val core = repo.toCore(c); CareRow(c.id, c.title, core.due, CareSchedule.status(core, today)) }
+                    .sortedWith(compareBy({ it.status == CareStatus.DONE }, { it.due ?: LocalDate.MAX }))
+            }
+            PreventionScreen(items, he, onAddCare, { m.complete(it) }, { m.back() })
+        }
+        Route.Timeline -> {
+            val entries = load(route, emptyList<os.health.app.data.TimelineEntry>()) { repo.timeline() }
+            TimelineScreen(entries, he) { e ->
+                if (e.kind == "LAB_REPORT") m.stack += Route.Labs
+                else if (e.sourceId != null) m.stack += Route.Source(e.sourceId, 1, null)
+            }
+        }
+        Route.Ask -> {
+            val analyses = load(route, emptyList<os.health.core.labs.SeriesAnalysis>()) { repo.analyses() }
+            AskScreen(he, search = { repo.search(it) }, analyses,
+                onOpenHit = { h -> if (h.sourceId != null) m.stack += Route.Source(h.sourceId, h.resultId?.let { repo.db.labs().result(it)?.page } ?: 1, if (h.resultId != null) h.detail else null) },
+                onSeries = { m.stack += Route.Series(it) }, onVisit = { m.stack += Route.VisitSummary }, onPrevention = { m.stack += Route.Prevention })
+        }
+        Route.VisitSummary -> {
+            val text = load(route, null as String?) { buildVisitSummary(repo, he) }
+            if (text != null) VisitSummaryScreen(text, share) { m.back() }
+        }
+        Route.Settings -> {
+            val ctx = LocalContext.current
+            val store = remember { ProviderStore(ctx) }
+            val providers = load(route, emptyList<os.health.app.vault.ProviderConfig>()) { store.list() }
+            SettingsScreen(he, m.speech.available(), providers, onLanguage = m::setLanguage, onBackup = onBackup,
+                onCheckCode = { repo.vault.checkRecoveryCode(it) },
+                onAddProvider = { store.add(it); m.bump() }, onRemoveProvider = { store.remove(it); m.bump() }, onBack = { m.back() })
+        }
+    }
+}
+
+fun reviewItems(repo: Repo): List<ReviewItem> = repo.reviewQueue().map { ReviewItem(it, repo.db.labs().report(it.reportId)) }
+
+fun homeCards(repo: Repo, he: Boolean): Pair<List<HomeCard>, Int> {
+    val cards = mutableListOf<HomeCard>()
+    val review = repo.reviewQueue()
+    if (review.isNotEmpty()) cards += HomeCard("review:" + review.joinToString { it.id + it.revision }.hashCode(), CardKind.SOURCE_WARNING,
+        if (he) "יש ${review.size} ערכים שדורשים אימות" else "${review.size} values need checking", if (he) "לאימות" else "Check", false, Route.ReviewList)
+    val confirm = repo.pendingConfirmations()
+    if (confirm.isNotEmpty()) cards += HomeCard("confirm:" + confirm.joinToString { it.id }.hashCode(), CardKind.SOURCE_WARNING,
+        if (he) "${confirm.size} רישומים מחכים להבהרה" else "${confirm.size} logs need a detail", if (he) "לציר הזמן" else "Open", false, Route.Timeline)
+    val today = LocalDate.now(repo.zone)
+    repo.db.care().all().forEach { c ->
+        val core = repo.toCore(c)
+        if (CareSchedule.status(core, today) == CareStatus.DUE) cards += HomeCard("care:${c.id}:${c.revision}:${c.due}", CardKind.DUE,
+            if (he) "הגיע מועד: ${c.title}" else "Due: ${c.title}", if (he) "בוצע" else "Done", true, c.id)
+    }
+    repo.db.labs().allBatches().filter { it.state == "STAGED" }.forEach { b ->
+        cards += HomeCard("batch:${b.id}", CardKind.IMPORT, if (he) "ייבוא בדיקות ממתין לאישור" else "A lab import is waiting for your confirmation",
+            if (he) "פתיחה" else "Open", false, Route.ImportPreview(b.id))
+    }
+    val total = review.size + confirm.size + cards.count { it.kind != CardKind.SOURCE_WARNING }
+    return cards to total
+}
+
+/** Decrypts an original into a short-lived cache file, renders one page, and deletes the file. */
+fun renderPage(m: AppModel, repo: Repo, sourceId: String, page: Int): Bitmap? {
+    val src = repo.db.labs().source(sourceId) ?: return null
+    val bytes = repo.vault.getBlob(src.id, src.blobId ?: return null)
+    if (src.mime != "application/pdf") return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    val tmp = File(m.getApplication<android.app.Application>().cacheDir, UUID.randomUUID().toString())
+    return try {
+        tmp.writeBytes(bytes)
+        ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { r ->
+                val idx = (page - 1).coerceIn(0, r.pageCount - 1)
+                r.openPage(idx).use { p ->
+                    val w = 1400; val h = (w.toFloat() * p.height / p.width).toInt()
+                    Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.eraseColor(AColor.WHITE); p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+                }
+            }
+        }
+    } catch (e: Exception) { null } finally { tmp.delete() }
+}

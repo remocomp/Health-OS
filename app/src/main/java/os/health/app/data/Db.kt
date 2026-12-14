@@ -1,0 +1,240 @@
+package os.health.app.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+
+/* Every entity carries id, vaultId, schemaVersion, recordedAt (UTC millis), zone, revision and
+ * supersedes where relevant. Event dates are separate from recordedAt. Corrections are new rows
+ * that supersede old ones; nothing is overwritten until an explicit delete. */
+
+const val SCHEMA_VERSION = 1
+
+@kotlinx.serialization.Serializable
+@Entity(tableName = "batch")
+data class BatchEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val kind: String,              // LAB_IMPORT
+    val state: String,             // STAGED, COMMITTED, ROLLED_BACK
+    val summaryJson: String,
+    val recordedAt: Long,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@kotlinx.serialization.Serializable
+@Entity(tableName = "source", indices = [Index("sha256"), Index("batchId")])
+data class SourceEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val type: String,              // PDF, IMAGE, TRANSCRIPT, TYPED
+    val sha256: String?,
+    val blobId: String?,           // encrypted file name, random, never derived from content
+    val mime: String?,
+    val displayName: String?,      // kept inside the encrypted database only
+    val batchId: String?,
+    val recordedAt: Long,
+    val zone: String,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@kotlinx.serialization.Serializable
+@Entity(tableName = "lab_report", indices = [Index("batchId")])
+data class LabReportEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val batchId: String,
+    val sourceId: String?,         // null while the original is pending
+    val manifestDocId: String,
+    val collectedOn: String?,
+    val datePrecision: String?,
+    val issuedOn: String?,
+    val labName: String?,
+    val accession: String?,
+    val language: String?,
+    val recordedAt: Long,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@kotlinx.serialization.Serializable
+@Entity(tableName = "lab_result", indices = [Index("reportId"), Index("analyteCode"), Index("reviewState")])
+data class LabResultEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val reportId: String,
+    val page: Int,
+    val rawRow: String,
+    val rawName: String,
+    val rawValue: String,
+    val qualifier: String?,
+    val decimalValue: String?,
+    val unit: String?,
+    val referenceText: String?,
+    val flag: String?,
+    val specimen: String?,
+    val method: String?,
+    val fasting: Boolean?,
+    val analyteCode: String?,
+    val mappingVersion: String,
+    /** STAGED_RELIABLE, NEEDS_REVIEW, VERIFIED, TEXT_ONLY, REJECTED, DUPLICATE, CONFLICT, SUPERSEDED */
+    val reviewState: String,
+    val issues: String,            // comma separated RowIssue names
+    val revision: Int,
+    val supersedes: String?,
+    val recordedAt: Long,
+    val zone: String,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@kotlinx.serialization.Serializable
+@Entity(tableName = "transcript")
+data class TranscriptEntity(
+    @PrimaryKey val sourceId: String,
+    val vaultId: String,
+    val original: String,          // immutable
+    val corrected: String?,
+    val language: String,
+    val capturedAt: Long,
+    val zone: String,
+    val parserVersion: String,
+    val recognizer: String,        // e.g. whisper.cpp base.en q5_1, or "typed"
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@kotlinx.serialization.Serializable
+@Entity(tableName = "event", indices = [Index("sourceId"), Index("startAt")])
+data class EventEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val sourceId: String,
+    val kind: String,
+    val assertion: String,
+    val startAt: Long?,            // event time, UTC millis, independent of recordedAt
+    val zone: String,
+    val precision: String,
+    val assumption: String?,
+    val payloadJson: String,
+    val spanStart: Int,
+    val spanEnd: Int,
+    val subjective: Boolean,
+    val reviewState: String,       // SAVED, NEEDS_CONFIRMATION
+    val confirmReason: String?,
+    val deleted: Boolean = false,
+    val revision: Int = 1,
+    val supersedes: String? = null,
+    val recordedAt: Long,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@kotlinx.serialization.Serializable
+@Entity(tableName = "care_item")
+data class CareItemEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val title: String,
+    val origin: String,
+    val requiredAnalytes: String,  // comma separated
+    val due: String?,              // ISO local date
+    val recurrenceMonths: Int?,
+    val snoozedUntil: String?,
+    val done: Boolean,
+    val approved: Boolean,
+    val evidenceEventId: String?,
+    val recordedAt: Long,
+    val zone: String,
+    val revision: Int = 1,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@Dao
+interface LabDao {
+    @Insert fun insertBatch(b: BatchEntity)
+    @Update fun updateBatch(b: BatchEntity)
+    @Query("SELECT * FROM batch WHERE id = :id") fun batch(id: String): BatchEntity?
+    @Query("SELECT * FROM batch WHERE state = 'STAGED' ORDER BY recordedAt DESC") fun stagedBatches(): Flow<List<BatchEntity>>
+    @Query("SELECT * FROM batch ORDER BY recordedAt DESC") fun allBatches(): List<BatchEntity>
+
+    @Insert fun insertSource(s: SourceEntity)
+    @Query("SELECT * FROM source WHERE id = :id") fun source(id: String): SourceEntity?
+    @Query("SELECT * FROM source WHERE sha256 = :sha LIMIT 1") fun sourceByHash(sha: String): SourceEntity?
+    @Query("SELECT * FROM source") fun allSources(): List<SourceEntity>
+    @Query("DELETE FROM source WHERE batchId = :batchId") fun deleteSourcesOfBatch(batchId: String)
+    @Query("SELECT * FROM source WHERE batchId = :batchId") fun sourcesOfBatch(batchId: String): List<SourceEntity>
+
+    @Insert fun insertReport(r: LabReportEntity)
+    @Query("SELECT * FROM lab_report WHERE id = :id") fun report(id: String): LabReportEntity?
+    @Query("SELECT * FROM lab_report") fun allReports(): List<LabReportEntity>
+    @Query("SELECT * FROM lab_report WHERE batchId = :batchId") fun reportsOfBatch(batchId: String): List<LabReportEntity>
+    @Query("DELETE FROM lab_report WHERE batchId = :batchId") fun deleteReportsOfBatch(batchId: String)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT) fun insertResult(r: LabResultEntity)
+    @Update fun updateResult(r: LabResultEntity)
+    @Query("SELECT * FROM lab_result WHERE id = :id") fun result(id: String): LabResultEntity?
+    @Query("SELECT * FROM lab_result") fun allResults(): List<LabResultEntity>
+    @Query("SELECT * FROM lab_result") fun observeResults(): Flow<List<LabResultEntity>>
+    @Query("SELECT * FROM lab_result WHERE reportId IN (SELECT id FROM lab_report WHERE batchId = :batchId)") fun resultsOfBatch(batchId: String): List<LabResultEntity>
+    @Query("DELETE FROM lab_result WHERE reportId IN (SELECT id FROM lab_report WHERE batchId = :batchId)") fun deleteResultsOfBatch(batchId: String)
+    @Query("SELECT * FROM lab_report") fun observeReports(): Flow<List<LabReportEntity>>
+}
+
+@Dao
+interface EventDao {
+    @Insert fun insertSource(s: SourceEntity)
+    @Insert fun insertTranscript(t: TranscriptEntity)
+    @Query("SELECT * FROM transcript WHERE sourceId = :id") fun transcript(id: String): TranscriptEntity?
+    @Query("SELECT * FROM transcript") fun allTranscripts(): List<TranscriptEntity>
+    @Insert fun insertEvent(e: EventEntity)
+    @Update fun updateEvent(e: EventEntity)
+    @Query("SELECT * FROM event WHERE deleted = 0 ORDER BY startAt DESC") fun observeEvents(): Flow<List<EventEntity>>
+    @Query("SELECT * FROM event") fun allEvents(): List<EventEntity>
+    @Query("SELECT * FROM event WHERE sourceId = :sourceId") fun eventsOfSource(sourceId: String): List<EventEntity>
+    @Query("UPDATE event SET deleted = :deleted WHERE sourceId = :sourceId") fun setDeletedForSource(sourceId: String, deleted: Boolean)
+}
+
+@Dao
+interface CareDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsert(c: CareItemEntity)
+    @Query("SELECT * FROM care_item ORDER BY due") fun observe(): Flow<List<CareItemEntity>>
+    @Query("SELECT * FROM care_item") fun all(): List<CareItemEntity>
+    @Query("SELECT * FROM care_item WHERE id = :id") fun item(id: String): CareItemEntity?
+    @Query("DELETE FROM care_item WHERE id = :id") fun delete(id: String)
+}
+
+@Database(
+    entities = [BatchEntity::class, SourceEntity::class, LabReportEntity::class, LabResultEntity::class,
+        TranscriptEntity::class, EventEntity::class, CareItemEntity::class],
+    version = 1,
+    exportSchema = false,
+)
+abstract class HealthDb : RoomDatabase() {
+    abstract fun labs(): LabDao
+    abstract fun events(): EventDao
+    abstract fun care(): CareDao
+
+    @Transaction
+    open fun inTx(block: () -> Unit) = block()
+
+    companion object {
+        fun open(context: Context, name: String, passphrase: ByteArray): HealthDb {
+            System.loadLibrary("sqlcipher")
+            return Room.databaseBuilder(context, HealthDb::class.java, name)
+                .openHelperFactory(SupportOpenHelperFactory(passphrase))
+                .build()
+        }
+
+        fun inMemory(context: Context): HealthDb =
+            Room.inMemoryDatabaseBuilder(context, HealthDb::class.java).allowMainThreadQueries().build()
+    }
+}
