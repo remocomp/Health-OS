@@ -23,6 +23,18 @@ class StartupTest {
         compose.onNode(androidx.compose.ui.test.isRoot()).captureRoboImage(System.getProperty("user.dir") + "/build/screens/00_startup.png")
     }
 
+    /** Regression: asking for the microphone crashed with "Can only use lower 16 bits for requestCode". */
+    @Test fun permissionPromptsDoNotCrash() {
+        compose.runOnUiThread {
+            val launcher = compose.activity.activityResultRegistry.register("mic-test",
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+            launcher.launch(android.Manifest.permission.RECORD_AUDIO)
+            val hc = compose.activity.activityResultRegistry.register("hc-test",
+                androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { }
+            hc.launch(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS))
+        }
+    }
+
     @Test fun backgroundStateChangesReachTheScreen() {
         compose.waitUntil(30_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("התחלה בעברית")).fetchSemanticsNodes().isNotEmpty() }
         val model = androidx.lifecycle.ViewModelProvider(compose.activity)[os.health.app.ui.AppModel::class.java]

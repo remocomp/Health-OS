@@ -83,6 +83,9 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("androidx.biometric:biometric:1.1.0")
+    // Newer fragment library: the old one (pulled in by biometric) rejects the request codes that
+    // Compose permission prompts use, which crashed the app on the microphone button.
+    implementation("androidx.fragment:fragment-ktx:1.8.9")
     implementation("androidx.room:room-runtime:2.8.4")
     implementation("androidx.room:room-ktx:2.8.4")
     ksp("androidx.room:room-compiler:2.8.4")
