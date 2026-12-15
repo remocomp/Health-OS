@@ -158,6 +158,72 @@ data class CareItemEntity(
     val schemaVersion: Int = SCHEMA_VERSION,
 )
 
+/** A supplement or medicine the person takes or took. Changes are new revisions, never overwrites. */
+@kotlinx.serialization.Serializable
+@Entity(tableName = "regimen", indices = [Index("nameKey"), Index("sourceId")])
+data class RegimenEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val name: String,
+    val nameKey: String,
+    val kind: String,              // SUPPLEMENT, MEDICATION
+    val amount: String?,           // per serving, decimal string; null = not recorded yet
+    val unit: String?,
+    val schedule: String?,         // as said, e.g. "every night"
+    val startDate: String?,        // ISO local date; null = start not recorded
+    val startPrecision: String?,   // DAY, APPROXIMATE_DAY
+    val stopDate: String?,
+    val stopReason: String?,
+    val purpose: String?,
+    /** ACTIVE, STOPPED, SUPERSEDED, DELETED */
+    val status: String,
+    /** REPORTED (said, not yet checked) or CONFIRMED (checked against the label) */
+    val confirmation: String,
+    val sourceId: String?,
+    val revision: Int,
+    val supersedes: String?,
+    val recordedAt: Long,
+    val zone: String,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+/** One wearable observation read from Health Connect. Keyed by the source record, so re-reading upserts. */
+@kotlinx.serialization.Serializable
+@Entity(tableName = "observation", indices = [Index("metric"), Index("startAt")])
+data class ObservationEntity(
+    @PrimaryKey val id: String,    // metric:sourceRecordId (or metric:date for daily totals)
+    val vaultId: String,
+    val metric: String,            // SLEEP, RESTING_HR, HRV_RMSSD, STEPS, EXERCISE, SPO2, RESP_RATE
+    val value: Double,
+    val unit: String,
+    val startAt: Long,
+    val endAt: Long,
+    val zoneOffsetSeconds: Int,
+    val origin: String,            // package that wrote it, e.g. com.fitbit.FitbitMobile
+    val sourceRecordId: String?,
+    val lastModified: Long,
+    val payloadJson: String,       // e.g. sleep stage minutes, exercise type
+    val recordedAt: Long,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@Dao
+interface RegimenDao {
+    @Insert fun insert(r: RegimenEntity)
+    @Update fun update(r: RegimenEntity)
+    @Query("SELECT * FROM regimen") fun all(): List<RegimenEntity>
+    @Query("SELECT * FROM regimen WHERE id = :id") fun get(id: String): RegimenEntity?
+}
+
+@Dao
+interface ObservationDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsert(o: ObservationEntity)
+    @Query("SELECT * FROM observation WHERE startAt >= :from ORDER BY startAt") fun since(from: Long): List<ObservationEntity>
+    @Query("SELECT * FROM observation") fun all(): List<ObservationEntity>
+    @Query("DELETE FROM observation WHERE id = :id") fun delete(id: String)
+    @Query("SELECT COUNT(*) FROM observation") fun count(): Int
+}
+
 @Dao
 interface LabDao {
     @Insert fun insertBatch(b: BatchEntity)
@@ -214,14 +280,16 @@ interface CareDao {
 
 @Database(
     entities = [BatchEntity::class, SourceEntity::class, LabReportEntity::class, LabResultEntity::class,
-        TranscriptEntity::class, EventEntity::class, CareItemEntity::class],
-    version = 1,
+        TranscriptEntity::class, EventEntity::class, CareItemEntity::class, RegimenEntity::class, ObservationEntity::class],
+    version = 2,
     exportSchema = false,
 )
 abstract class HealthDb : RoomDatabase() {
     abstract fun labs(): LabDao
     abstract fun events(): EventDao
     abstract fun care(): CareDao
+    abstract fun regimens(): RegimenDao
+    abstract fun observations(): ObservationDao
 
     @Transaction
     open fun inTx(block: () -> Unit) = block()
@@ -231,6 +299,7 @@ abstract class HealthDb : RoomDatabase() {
             System.loadLibrary("sqlcipher")
             return Room.databaseBuilder(context, HealthDb::class.java, name)
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))
+                .addMigrations(*MIGRATIONS)
                 .build()
         }
 

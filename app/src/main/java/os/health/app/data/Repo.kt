@@ -141,6 +141,7 @@ class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMi
                     e.confirm?.name, recordedAt = now()))
                 labels += e.kind.name
             }
+            applyRegimens(sourceId, parse, ids, capturedAt)
             parse.followUp?.let { f ->
                 val visitDay = parse.events.firstOrNull { it.kind == EventKind.CARE_VISIT }?.time?.at?.toLocalDate() ?: capturedAt.toLocalDate()
                 val due = if (f.monthsAfter != null) CareSchedule.addMonths(visitDay, f.monthsAfter!!) else CareSchedule.addWeeks(visitDay, f.weeksAfter!!)
@@ -160,6 +161,7 @@ class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMi
         db.runInTransaction {
             db.events().setDeletedForSource(saved.sourceId, true)
             saved.careItemId?.let { db.care().delete(it) }
+            undoRegimens(saved.sourceId)
         }
     }
 
@@ -181,6 +183,106 @@ class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMi
 
     fun payload(e: EventEntity): Map<String, String> =
         json.parseToJsonElement(e.payloadJson).jsonObject.mapValues { it.value.jsonPrimitive.content }
+
+    // ---------------- supplements and medications ----------------
+
+    fun regimens(): List<RegimenEntity> = db.regimens().all()
+    fun activeRegimens() = regimens().filter { it.status == "ACTIVE" }.sortedBy { it.name }
+    fun stoppedRegimens() = regimens().filter { it.status == "STOPPED" }.sortedByDescending { it.stopDate ?: "" }
+    fun pendingRegimenChanges(): List<EventEntity> = db.events().allEvents()
+        .filter { !it.deleted && it.kind == "REGIMEN" && it.reviewState == "NEEDS_CONFIRMATION" }
+
+    private fun findActive(nameKey: String): RegimenEntity? {
+        val active = db.regimens().all().filter { it.status == "ACTIVE" }
+        return active.firstOrNull { it.nameKey == nameKey }
+            ?: active.firstOrNull { it.nameKey.contains(nameKey) || nameKey.contains(it.nameKey) }
+    }
+
+    private fun newRegimen(name: String, kind: String, amount: String?, unit: String?, schedule: String?, start: String?, startPrecision: String?,
+                           status: String, sourceId: String?, zoneId: String) = RegimenEntity(UUID.randomUUID().toString(), vault.id, name,
+        os.health.core.voice.RegimenParser.normalizeName(name), kind, amount, unit, schedule, start, startPrecision, null, null, null, status,
+        "REPORTED", sourceId, 1, null, now(), zoneId)
+
+    /** Writes a new revision of [old] and marks [old] superseded. */
+    private fun revise(old: RegimenEntity, sourceId: String?, change: (RegimenEntity) -> RegimenEntity): RegimenEntity {
+        val next = change(old).copy(id = UUID.randomUUID().toString(), revision = old.revision + 1, supersedes = old.id, sourceId = sourceId, recordedAt = now())
+        db.regimens().update(old.copy(status = "SUPERSEDED"))
+        db.regimens().insert(next)
+        return next
+    }
+
+    private fun applyRegimens(sourceId: String, parse: ParseResult, ids: List<String>, capturedAt: ZonedDateTime) {
+        parse.events.forEachIndexed { i, e ->
+            if (e.kind != EventKind.REGIMEN || e.confirm != null) return@forEachIndexed // changes wait for confirmation
+            val p = e.payload
+            val name = p["name"] ?: return@forEachIndexed
+            val key = os.health.core.voice.RegimenParser.normalizeName(name)
+            val day = e.time.at?.toLocalDate()?.toString()
+            val prec = e.time.precision.name
+            val existing = findActive(key)
+            when (p["action"]) {
+                "REPORTED", "START" -> if (existing == null) {
+                    db.regimens().insert(newRegimen(name, p["kind"] ?: "SUPPLEMENT", p["amount"], p["unit"], p["schedule"],
+                        if (p["action"] == "START") day else null, if (p["action"] == "START") prec else null, "ACTIVE", sourceId, capturedAt.zone.id))
+                } else if ((p["amount"] != null && p["amount"] != existing.amount) || (p["unit"] != null && p["unit"] != existing.unit) ||
+                    (p["schedule"] != null && p["schedule"] != existing.schedule)) {
+                    revise(existing, sourceId) { it.copy(amount = p["amount"] ?: it.amount, unit = p["unit"] ?: it.unit,
+                        schedule = p["schedule"] ?: it.schedule, confirmation = "REPORTED") }
+                }
+                "STOP" -> if (existing != null) revise(existing, sourceId) { it.copy(status = "STOPPED", stopDate = day, stopReason = p["reason"]) }
+                    else db.regimens().insert(newRegimen(name, p["kind"] ?: "SUPPLEMENT", null, null, null, null, null, "STOPPED", sourceId,
+                        capturedAt.zone.id).copy(stopDate = day, stopReason = p["reason"]))
+            }
+        }
+    }
+
+    private fun undoRegimens(sourceId: String) {
+        db.regimens().all().filter { it.sourceId == sourceId && it.status != "DELETED" }.forEach { r ->
+            db.regimens().update(r.copy(status = "DELETED"))
+            r.supersedes?.let { prev -> db.regimens().get(prev)?.let { db.regimens().update(it.copy(status = "ACTIVE")) } }
+        }
+    }
+
+    /** Applies a reported change after the person confirms it. */
+    fun applyRegimenChange(eventId: String) {
+        val e = db.events().allEvents().firstOrNull { it.id == eventId } ?: return
+        val p = payload(e)
+        db.runInTransaction {
+            val key = os.health.core.voice.RegimenParser.normalizeName(p["name"] ?: return@runInTransaction)
+            val existing = findActive(key)
+            if (existing != null) revise(existing, e.sourceId) { it.copy(amount = p["amount"] ?: it.amount, unit = p["unit"] ?: it.unit,
+                schedule = p["schedule"] ?: it.schedule, confirmation = "REPORTED") }
+            else db.regimens().insert(newRegimen(p["name"]!!, p["kind"] ?: "SUPPLEMENT", p["amount"], p["unit"], p["schedule"], null, null,
+                "ACTIVE", e.sourceId, e.zone))
+            db.events().updateEvent(e.copy(reviewState = "SAVED", confirmReason = null))
+        }
+    }
+
+    fun dismissRegimenChange(eventId: String) {
+        db.events().allEvents().firstOrNull { it.id == eventId }?.let { db.events().updateEvent(it.copy(reviewState = "SAVED", confirmReason = "DISMISSED")) }
+    }
+
+    data class RegimenEdit(val name: String, val kind: String, val amount: String?, val unit: String?, val schedule: String?,
+                           val startDate: String?, val purpose: String?, val checkedAgainstLabel: Boolean)
+
+    fun saveRegimen(id: String?, edit: RegimenEdit) {
+        db.runInTransaction {
+            val old = id?.let { db.regimens().get(it) }
+            if (old == null) db.regimens().insert(newRegimen(edit.name, edit.kind, edit.amount, edit.unit, edit.schedule, edit.startDate,
+                edit.startDate?.let { "DAY" }, "ACTIVE", null, vault.meta.zone).copy(purpose = edit.purpose,
+                confirmation = if (edit.checkedAgainstLabel) "CONFIRMED" else "REPORTED"))
+            else revise(old, null) { it.copy(name = edit.name, nameKey = os.health.core.voice.RegimenParser.normalizeName(edit.name), kind = edit.kind,
+                amount = edit.amount, unit = edit.unit, schedule = edit.schedule, startDate = edit.startDate,
+                startPrecision = edit.startDate?.let { d -> if (d == old.startDate) old.startPrecision else "DAY" }, purpose = edit.purpose,
+                confirmation = if (edit.checkedAgainstLabel) "CONFIRMED" else "REPORTED") }
+        }
+    }
+
+    fun stopRegimen(id: String, date: LocalDate, reason: String?) {
+        db.runInTransaction { db.regimens().get(id)?.let { revise(it, null) { r -> r.copy(status = "STOPPED", stopDate = date.toString(), stopReason = reason) } } }
+    }
+
+    fun deleteRegimen(id: String) { db.regimens().get(id)?.let { db.regimens().update(it.copy(status = "DELETED")) } }
 
     // ---------------- care ----------------
 

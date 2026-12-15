@@ -41,7 +41,8 @@ import java.time.temporal.ChronoUnit
 data class HubSection(val title: String, val count: Int, val route: Route)
 
 @Composable
-fun HealthHub(sections: List<HubSection>, onOpen: (Route) -> Unit, onUpload: () -> Unit, onWrite: () -> Unit) {
+fun HealthHub(sections: List<HubSection>, onOpen: (Route) -> Unit, onUpload: () -> Unit, onWrite: () -> Unit,
+              extras: List<Pair<String, Route>> = emptyList()) {
     LazyColumn(Modifier.fillMaxSize()) {
         item { ScreenHeader(tr("Health", "בריאות")) }
         if (sections.isEmpty()) item { Note(tr("Nothing recorded yet. Add lab reports or a log to begin.", "עדיין לא נרשם דבר. אפשר להתחיל בהעלאת בדיקות או ברישום.")) }
@@ -53,6 +54,7 @@ fun HealthHub(sections: List<HubSection>, onOpen: (Route) -> Unit, onUpload: () 
                 OutlinedButton(onClick = onWrite, modifier = Modifier.weight(1f)) { Text(tr("Write", "כתיבה")) }
             }
         }
+        items(extras.filter { e -> sections.none { it.route == e.second } }) { (t, r) -> RowItem(t, null, null) { onOpen(r) } }
     }
 }
 

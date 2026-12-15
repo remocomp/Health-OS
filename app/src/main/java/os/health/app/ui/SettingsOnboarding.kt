@@ -46,7 +46,8 @@ fun capabilities(speechAvailable: Boolean, whisper: Boolean = false) = listOf(
     Capability("Whisper speech engine", "מנוע Whisper", whisper, if (whisper) "Active, on the phone" else "Download a model below", if (whisper) "פעיל, בטלפון" else "צריך להוריד מודל למטה"),
     Capability("Encrypted backup file", "קובץ גיבוי מוצפן", true, "Active: save it to Drive from the file picker", "פעיל: אפשר לשמור ל־Drive דרך בוחר הקבצים"),
     Capability("Automatic Google Drive backup", "גיבוי אוטומטי ל־Google Drive", false, "Not yet: needs a Google Cloud project", "עדיין לא: דורש פרויקט Google Cloud"),
-    Capability("Fitbit via Health Connect", "פיטביט דרך Health Connect", false, "Not yet", "עדיין לא"),
+    Capability("Fitbit via Health Connect", "פיטביט דרך Health Connect", true, "Read only, in Health → Sleep & fitness", "קריאה בלבד, בבריאות ← שינה וכושר"),
+    Capability("Supplements and medications", "תוספים ותרופות", true, "By voice or by hand", "בקול או ידנית"),
     Capability("AI interpretation", "פרשנות בינה מלאכותית", false, "No provider connected", "לא מחובר ספק"),
     Capability("Due reminders", "תזכורות למועדים", true, "Active", "פעיל"),
 )

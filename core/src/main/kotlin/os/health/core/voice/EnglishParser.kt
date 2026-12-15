@@ -192,6 +192,7 @@ object EnglishParser {
     fun parse(text: String, capture: ZonedDateTime): ParseResult {
         val events = mutableListOf<ParsedEvent>()
         var carried: DayRef? = null
+        var regimenCarry: RegimenParser.Action? = null
         var other = false
         var follow: FollowUp? = null
 
@@ -304,7 +305,26 @@ object EnglishParser {
                 events += ev(EventKind.SYMPTOM, if (neg) Assertion.DID_NOT_OCCUR else Assertion.OCCURRED, p, true)
             }
 
-            if (hasCaffeine == null && took.containsMatchIn(c) && (Regex("""\b$NUM\b""").containsMatchIn(c) || medChange.containsMatchIn(c))) {
+            val reg = if (hasCaffeine == null && !Regex("""\btook\b""").containsMatchIn(c)) RegimenParser.parse(cl.text, regimenCarry) else null
+            regimenCarry = reg?.action
+            if (reg != null) {
+                val day = ownDay ?: carried
+                val t = when (reg.action) {
+                    RegimenParser.Action.START, RegimenParser.Action.STOP ->
+                        EventTime(ZonedDateTime.of(day?.date ?: capture.toLocalDate(), LocalTime.NOON, capture.zone), day?.precision ?: TimePrecision.DAY)
+                    else -> EventTime(ZonedDateTime.of(capture.toLocalDate(), LocalTime.NOON, capture.zone), TimePrecision.DAY)
+                }
+                val p = buildMap {
+                    put("action", reg.action.name); put("name", reg.name)
+                    reg.amount?.let { put("amount", it) }; reg.unit?.let { put("unit", it) }
+                    reg.schedule?.let { put("schedule", it) }; reg.reason?.let { put("reason", it) }
+                    put("kind", if (reg.medication) "MEDICATION" else "SUPPLEMENT")
+                }
+                events += ev(EventKind.REGIMEN, Assertion.OCCURRED, p, false,
+                    confirm = if (reg.action == RegimenParser.Action.CHANGE) ConfirmReason.MEDICATION_CHANGE else null, t = t)
+            }
+
+            if (reg == null && hasCaffeine == null && took.containsMatchIn(c) && (Regex("""\b$NUM\b""").containsMatchIn(c) || medChange.containsMatchIn(c))) {
                 val hasCorrection = Regex("""\b(actually|i mean|no wait|sorry)\b""").containsMatchIn(c)
                 val amount = Regex("""\btook\s+$NUM\s*$doseUnit?(?:\s+(?:of\s+)?([a-z][a-z0-9 -]{1,40}))?""").find(c)
                 val p = buildMap {

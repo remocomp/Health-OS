@@ -2,7 +2,7 @@ package os.health.core.voice
 
 import java.time.ZonedDateTime
 
-enum class EventKind { CAFFEINE, SLEEP_AWAKENING, SLEEP_QUALITY, STRESS, EXERCISE, SYMPTOM, SUPPLEMENT_DOSE, CARE_VISIT, NOTE }
+enum class EventKind { CAFFEINE, SLEEP_AWAKENING, SLEEP_QUALITY, STRESS, EXERCISE, SYMPTOM, SUPPLEMENT_DOSE, REGIMEN, CARE_VISIT, NOTE }
 
 enum class Assertion {
     /** The person says it happened. */

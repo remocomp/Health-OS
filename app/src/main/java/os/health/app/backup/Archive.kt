@@ -34,6 +34,8 @@ data class Snapshot(
     val batches: List<BatchEntity>, val sources: List<SourceEntity>, val reports: List<LabReportEntity>,
     val results: List<LabResultEntity>, val transcripts: List<TranscriptEntity>, val events: List<EventEntity>,
     val care: List<CareItemEntity>,
+    val regimens: List<os.health.app.data.RegimenEntity> = emptyList(),
+    val observations: List<os.health.app.data.ObservationEntity> = emptyList(),
 )
 
 @Serializable
@@ -50,7 +52,7 @@ object Archive {
     fun export(ctx: Context, vault: Vault, uri: Uri): Int {
         val db = vault.db
         val snap = Snapshot(db.labs().allBatches(), db.labs().allSources(), db.labs().allReports(), db.labs().allResults(),
-            db.events().allTranscripts(), db.events().allEvents(), db.care().all())
+            db.events().allTranscripts(), db.events().allEvents(), db.care().all(), db.regimens().all(), db.observations().all())
         val data = VaultCrypto.seal(vault.aead, vault.id, "archive-data", json.encodeToString(Snapshot.serializer(), snap).toByteArray())
         val blobIds = snap.sources.mapNotNull { it.blobId }
         val blobs = blobIds.associateWith { VaultCrypto.sha256Hex(vault.rawBlob(it)) }
@@ -120,6 +122,8 @@ object Archive {
                 snap.transcripts.forEach(vault.db.events()::insertTranscript)
                 snap.events.forEach(vault.db.events()::insertEvent)
                 snap.care.forEach(vault.db.care()::upsert)
+                snap.regimens.forEach(vault.db.regimens()::insert)
+                snap.observations.forEach(vault.db.observations()::upsert)
             }
             integrity.blobs.keys.forEach { vault.putRawBlob(it, files.getValue("blobs/$it")) }
         } catch (e: Exception) {

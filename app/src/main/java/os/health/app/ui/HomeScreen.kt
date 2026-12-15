@@ -88,7 +88,7 @@ fun HomeScreen(
         }
         Gap(14)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(tr("Blood tests", "בדיקות דם") to Route.Labs, tr("Supplements", "תוספים") to Route.Health,
+            listOf(tr("Blood tests", "בדיקות דם") to Route.Labs, tr("Supplements", "תוספים") to Route.Supplements,
                 tr("Prevention", "מעקב מונע") to Route.Prevention).forEach { (t, r) ->
                 TextButton(onClick = { onShortcut(r) }, modifier = Modifier.weight(1f),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 8.dp)) {

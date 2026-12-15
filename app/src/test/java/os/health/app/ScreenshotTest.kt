@@ -104,6 +104,24 @@ class ScreenshotTest {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { VoicePanel(VoiceUi.Recording(7), {}, {}, {}, {}, {}) }
     }
 
+    @Test fun supplementsHe() {
+        val (r, _) = repo()
+        val now = ZonedDateTime.of(2026, 12, 14, 8, 30, 0, 0, ZoneId.of("Europe/Lisbon"))
+        val t = "I take magnesium glycinate 400 mg every night, vitamin D 2000 IU in the morning and fish oil every morning"
+        r.saveCapture(t, EnglishParser.parse(t, now), now, "typed", "en")
+        val t2 = "I increased vitamin D to 4000 IU"
+        r.saveCapture(t2, EnglishParser.parse(t2, now), now, "typed", "en")
+        shot("18_supplements_he") { SupplementsScreen(r.activeRegimens(), r.stoppedRegimens(), r.pendingRegimenChanges().map { it to r.payload(it) }, true, {}, {}, {}, {}, {}) }
+    }
+
+    @Test fun sleepHe() {
+        val day = java.time.LocalDate.parse("2026-12-15")
+        val rows = (0 until 7).map { i -> os.health.app.wearable.DayRow(day.minusDays(i.toLong()), if (i == 2) null else 400 + i * 7, 30 + i, 58 + i % 3, 42 - i, 7000 + i * 811, 96.0, 14.5, if (i % 2 == 0) 45 else null) }
+        val d = WearableData(androidx.health.connect.client.HealthConnectClient.SDK_AVAILABLE, true, os.health.app.wearable.HealthConnectSync(ctx).readPermissions, rows,
+            os.health.app.wearable.WearableSummary.coverage(rows), listOf("com.fitbit.FitbitMobile"), 1765830000000)
+        shot("19_sleep_he") { SleepFitnessScreen(d, true, false, {}, {}, {}) }
+    }
+
     @Test fun clarifyEn() {
         val p = EnglishParser.parse("I took five... actually half", ZonedDateTime.now())
         shot("16_clarify_en", he = false) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { Clarification(p.events.single(), false, { _, _ -> }, {}) } }

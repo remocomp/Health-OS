@@ -46,6 +46,9 @@ sealed interface Route {
     data object Prevention : Route
     data object Settings : Route
     data object VisitSummary : Route
+    data object Supplements : Route
+    data class RegimenEdit(val id: String?) : Route
+    data object SleepFitness : Route
 }
 
 sealed interface VaultState {
@@ -86,6 +89,30 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val speech = Speech(app)
     val whisper = WhisperEngine(app)
     val recorder = MemoryRecorder()
+    val hc = os.health.app.wearable.HealthConnectSync(app)
+    var syncing by MainState(false)
+    private val wearPrefs = app.getSharedPreferences("wearable_state", android.content.Context.MODE_PRIVATE) // timestamps only
+    fun lastWearableSync(): Long? = wearPrefs.getLong("last", 0L).takeIf { it > 0 }
+
+    /** Reads Health Connect. First run takes up to a year of history if allowed, then the last 14 days. */
+    fun syncWearables(quiet: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
+        val r = repo ?: return@launch
+        if (!hc.available() || hc.granted().isEmpty()) return@launch
+        syncing = true
+        try {
+            val first = r.db.observations().count() == 0
+            val res = hc.sync(r, first)
+            wearPrefs.edit().putLong("last", System.currentTimeMillis()).apply()
+            if (!quiet) message = if (hebrew) "סונכרנו ${res.perMetric.values.sum()} רשומות מ־${res.days} ימים" else "Synced ${res.perMetric.values.sum()} records from ${res.days} days"
+        } catch (e: Exception) { if (!quiet) message = (if (hebrew) "הסנכרון נכשל: " else "Sync failed: ") + e.message }
+        finally { syncing = false; bumpVersion() }
+    }
+
+    fun saveRegimen(id: String?, e: os.health.app.data.Repo.RegimenEdit) = io { repo!!.saveRegimen(id, e); withContext(Dispatchers.Main) { back() } }
+    fun stopRegimen(id: String, reason: String?) = io { repo!!.stopRegimen(id, LocalDate.now(repo!!.zone), reason); withContext(Dispatchers.Main) { back() } }
+    fun deleteRegimen(id: String) = io { repo!!.deleteRegimen(id); withContext(Dispatchers.Main) { back() } }
+    fun applyRegimenChange(eventId: String) = io { repo!!.applyRegimenChange(eventId) }
+    fun dismissRegimenChange(eventId: String) = io { repo!!.dismissRegimenChange(eventId) }
     var modelProgress by MainState<Float?>(null)
     private val stats = app.getSharedPreferences("speech_stats", android.content.Context.MODE_PRIVATE) // numbers only
 
@@ -157,6 +184,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val repo = Repo(v)
         Reminders.reconcile(getApplication(), repo)
         state = VaultState.Ready(repo)
+        syncWearables(quiet = true)
     }
 
     fun lock() { if (state is VaultState.Ready) state = VaultState.Locked }

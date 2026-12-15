@@ -97,6 +97,9 @@ private fun Main(m: AppModel, repo: Repo) {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) m.importFile(uri) }
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> if (uri != null) m.backup(uri) }
     val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val hcPermission = rememberLauncherForActivityResult(androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()) { granted ->
+        if (granted.isNotEmpty()) m.syncWearables() else m.bump()
+    }
     fun askNotifications() { if (Build.VERSION.SDK_INT >= 33) notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
     val scope = rememberCoroutineScope()
@@ -195,6 +198,7 @@ private fun Main(m: AppModel, repo: Repo) {
             Screen(m, repo, m.route, onMic = { onMic() }, onWrite = { voice = VoiceUi.Typing("") },
                 onUpload = { importLauncher.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "*/*")) },
                 onBackup = { backupLauncher.launch("HealthOS-backup-${LocalDate.now()}.hosbak") },
+                onConnectHealth = { hcPermission.launch(m.hc.readPermissions + m.hc.historyPermission) },
                 onAddCare = { t, d -> m.addCare(t, d); askNotifications() },
                 share = { text ->
                     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
@@ -207,6 +211,7 @@ private fun Main(m: AppModel, repo: Repo) {
 @Composable
 private fun Screen(
     m: AppModel, repo: Repo, route: Route, onMic: () -> Unit, onWrite: () -> Unit, onUpload: () -> Unit, onBackup: () -> Unit,
+    onConnectHealth: () -> Unit,
     onAddCare: (String, LocalDate?) -> Unit, share: (String) -> Unit,
 ) {
     val he = m.hebrew
@@ -230,11 +235,17 @@ private fun Screen(
                 if (labs > 0) out += HubSection(if (he) "בדיקות" else "Labs", labs, Route.Labs)
                 val care = repo.db.care().all().size
                 if (care > 0) out += HubSection(if (he) "מעקב מונע" else "Prevention", care, Route.Prevention)
+                val regs = repo.activeRegimens().size + repo.stoppedRegimens().size
+                if (regs > 0) out += HubSection(if (he) "תוספים ותרופות" else "Supplements & medications", regs, Route.Supplements)
+                val obs = repo.db.observations().count()
+                if (obs > 0) out += HubSection(if (he) "שינה וכושר" else "Sleep & fitness", obs, Route.SleepFitness)
                 val logs = repo.db.events().allEvents().count { !it.deleted }
                 if (logs > 0) out += HubSection(if (he) "רישומים (תסמינים, שינה, הרגלים)" else "Logs (symptoms, sleep, habits)", logs, Route.Timeline)
                 out
             }
-            HealthHub(sections, { m.stack += it }, onUpload, onWrite)
+            HealthHub(sections, { m.stack += it }, onUpload, onWrite,
+                extras = listOf((if (he) "תוספים ותרופות" else "Supplements & medications") to Route.Supplements,
+                    (if (he) "שינה וכושר מ־Google Health" else "Sleep & fitness from Google Health") to Route.SleepFitness))
         }
         Route.Labs -> {
             val data = load(route, Pair(emptyList<os.health.core.labs.SeriesAnalysis>(), 0)) { repo.analyses() to repo.reviewQueue().size }
@@ -301,6 +312,31 @@ private fun Screen(
         Route.VisitSummary -> {
             val text = load(route, null as String?) { buildVisitSummary(repo, he) }
             if (text != null) VisitSummaryScreen(text, share) { m.back() }
+        }
+        Route.Supplements -> {
+            val data = load(route, Triple(emptyList<os.health.app.data.RegimenEntity>(), emptyList<os.health.app.data.RegimenEntity>(),
+                emptyList<Pair<os.health.app.data.EventEntity, Map<String, String>>>())) {
+                Triple(repo.activeRegimens(), repo.stoppedRegimens(), repo.pendingRegimenChanges().map { it to repo.payload(it) })
+            }
+            SupplementsScreen(data.first, data.second, data.third, he, onEdit = { m.stack += Route.RegimenEdit(it?.id) },
+                onApply = m::applyRegimenChange, onDismiss = m::dismissRegimenChange, onSpeak = onMic, onBack = { m.back() })
+        }
+        is Route.RegimenEdit -> {
+            val existing = load(route, null as os.health.app.data.RegimenEntity?) { route.id?.let { repo.db.regimens().get(it) } }
+            if (route.id == null || existing != null) androidx.compose.runtime.key(existing?.id) {
+                RegimenEditor(existing, he, onSave = { m.saveRegimen(route.id, it) }, onStop = { r -> m.stopRegimen(route.id!!, r) },
+                    onDelete = { m.deleteRegimen(route.id!!) }, onBack = { m.back() })
+            }
+        }
+        Route.SleepFitness -> {
+            val data = load(route to m.syncing, null as WearableData?) {
+                val granted = kotlinx.coroutines.runBlocking { runCatching { m.hc.granted() }.getOrDefault(emptySet()) }
+                val obs = repo.db.observations().since(System.currentTimeMillis() - 31L * 86_400_000)
+                val rows = os.health.app.wearable.WearableSummary.daily(obs, LocalDate.now(), 30)
+                WearableData(m.hc.sdkStatus(), granted.isNotEmpty(), granted, rows, os.health.app.wearable.WearableSummary.coverage(rows),
+                    os.health.app.wearable.WearableSummary.origins(obs), m.lastWearableSync())
+            }
+            if (data != null) SleepFitnessScreen(data, he, m.syncing, onConnect = onConnectHealth, onSync = { m.syncWearables() }, onBack = { m.back() })
         }
         Route.Settings -> {
             val ctx = LocalContext.current

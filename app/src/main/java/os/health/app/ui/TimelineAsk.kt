@@ -34,6 +34,7 @@ fun kindLabel(kind: String, he: Boolean): String = when (kind) {
     "EXERCISE" -> if (he) "אימון" else "Exercise"
     "SYMPTOM" -> if (he) "תסמין" else "Symptom"
     "SUPPLEMENT_DOSE" -> if (he) "תוסף" else "Supplement"
+    "REGIMEN" -> if (he) "תוספים ותרופות" else "Supplements"
     "CARE_VISIT" -> if (he) "ביקור" else "Visit"
     "NOTE" -> if (he) "הערה" else "Note"
     "LAB_REPORT" -> if (he) "בדיקות" else "Lab report"
