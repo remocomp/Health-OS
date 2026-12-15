@@ -57,15 +57,28 @@ sealed interface VaultState {
     data class Failed(val message: String) : VaultState
 }
 
+/**
+ * UI state that may be set from background work. Writes are always applied on the main thread, so
+ * Compose reliably sees them (background writes to plain snapshot state were missed at start-up).
+ */
+class MainState<T>(initial: T) {
+    private val inner = mutableStateOf(initial)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    operator fun getValue(thisRef: Any?, p: kotlin.reflect.KProperty<*>): T = inner.value
+    operator fun setValue(thisRef: Any?, p: kotlin.reflect.KProperty<*>, v: T) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) inner.value = v else main.post { inner.value = v }
+    }
+}
+
 class AppModel(app: Application) : AndroidViewModel(app) {
-    var state by mutableStateOf<VaultState>(VaultState.Loading); private set
-    var hebrew by mutableStateOf(true); private set
+    var state by MainState<VaultState>(VaultState.Loading); private set
+    var hebrew by MainState(true); private set
     val stack = mutableStateListOf<Route>(Route.Home)
     /** Bumped after every write so screens re-read. */
-    var version by mutableIntStateOf(0); private set
-    var lastSaved by mutableStateOf<Pair<SavedCapture, ParseResult>?>(null)
-    var message by mutableStateOf<String?>(null)
-    var busy by mutableStateOf(false)
+    var version by MainState(0); private set
+    var lastSaved by MainState<Pair<SavedCapture, ParseResult>?>(null)
+    var message by MainState<String?>(null)
+    var busy by MainState(false)
 
     private var vault: Vault? = null
     val repo get() = (state as? VaultState.Ready)?.repo
@@ -73,7 +86,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val speech = Speech(app)
     val whisper = WhisperEngine(app)
     val recorder = MemoryRecorder()
-    var modelProgress by mutableStateOf<Float?>(null)
+    var modelProgress by MainState<Float?>(null)
     private val stats = app.getSharedPreferences("speech_stats", android.content.Context.MODE_PRIVATE) // numbers only
 
     /** Last transcription times in ms (no content), for the device check in Settings. */
@@ -84,10 +97,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         try { SpeechModels.download(getApplication(), m) { modelProgress = it }
             message = if (hebrew) "מודל הדיבור הותקן ואומת" else "Speech model installed and verified"
         } catch (e: Exception) { message = (if (hebrew) "ההורדה נכשלה: " else "Download failed: ") + e.message }
-        finally { modelProgress = null; version++ }
+        finally { modelProgress = null; bumpVersion() }
     }
 
-    fun deleteModel() { whisper.release(); SpeechModels.delete(getApplication()); version++ }
+    fun deleteModel() { whisper.release(); SpeechModels.delete(getApplication()); bumpVersion() }
 
     /** Whisper path: audio exists only in memory and is cleared after transcription. */
     fun transcribeAndSave(audio: FloatArray, onDone: (Boolean) -> Unit) = viewModelScope.launch {
@@ -101,23 +114,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
-            state = try {
-                if (Vault.exists(app)) {
-                    Vault.readMeta(app)?.let { hebrew = it.language == "he" }
-                    VaultState.Locked
-                } else VaultState.None
-            } catch (e: Exception) { VaultState.Failed("Could not read the vault") }
-        }
+        // Two small file checks, done synchronously so the first frame already shows the right screen.
+        state = try {
+            if (Vault.exists(app)) {
+                Vault.readMeta(app)?.let { hebrew = it.language == "he" }
+                VaultState.Locked
+            } else VaultState.None
+        } catch (e: Exception) { VaultState.Failed("Could not read the vault") }
     }
 
     fun go(r: Route) { if (r in listOf(Route.Home, Route.Health, Route.Timeline, Route.Ask)) { stack.clear() }; stack += r }
     fun back(): Boolean { if (stack.size <= 1) return false; stack.removeAt(stack.lastIndex); return true }
-    fun bump() { version++ }
+    fun bump() { bumpVersion() }
+    private fun bumpVersion() { main.post { version = version + 1 } }
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     private fun io(block: suspend () -> Unit) = viewModelScope.launch(Dispatchers.IO) {
         busy = true
-        try { block() } catch (e: Exception) { message = e.message ?: e.javaClass.simpleName } finally { busy = false; version++ }
+        try { block() } catch (e: Exception) { message = e.message ?: e.javaClass.simpleName } finally { busy = false; bumpVersion() }
     }
 
     // ---------- vault ----------
