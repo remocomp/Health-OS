@@ -68,6 +68,15 @@ fun AppRoot(m: AppModel, requestUnlock: () -> Unit) {
                 is VaultState.Failed -> Text(s.message, Modifier.padding(24.dp))
                 is VaultState.Ready -> Main(m, s.repo)
             } }
+            m.lastCrash?.let { crash ->
+                val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+                AlertDialog(onDismissRequest = { m.lastCrash = null },
+                    title = { Text(tr("The app closed unexpectedly last time", "האפליקציה נסגרה בפעם הקודמת")) },
+                    text = { Text(tr("Copy the technical details and paste them to Claude so it can be fixed. They contain no health data.",
+                        "אפשר להעתיק את הפרטים הטכניים ולהדביק ל־Claude כדי שזה יתוקן. אין בהם מידע רפואי.")) },
+                    confirmButton = { TextButton({ clip.setText(androidx.compose.ui.text.AnnotatedString(crash)); m.lastCrash = null }) { Text(tr("Copy details", "העתקת הפרטים")) } },
+                    dismissButton = { TextButton({ m.lastCrash = null }) { Text(tr("Close", "סגירה")) } })
+            }
             m.message?.let { msg ->
                 AlertDialog(onDismissRequest = { m.message = null }, confirmButton = { TextButton({ m.message = null }) { Text(tr("OK", "הבנתי")) } },
                     text = { Text(msg) })
@@ -134,9 +143,11 @@ private fun Main(m: AppModel, repo: Repo) {
                 }
                 Speech.Event.ModelMissing -> {
                     m.speech.requestModelDownload()
-                    voice = VoiceUi.Failed(if (he) "מודל הדיבור באנגלית יורד לטלפון. נסה/י שוב בעוד רגע." else "The English speech model is downloading to the phone. Try again in a moment.")
+                    voice = VoiceUi.Failed(if (he) "זיהוי הדיבור של הטלפון לא מוכן באנגלית. הכי פשוט: הגדרות ← מנוע דיבור ← הורדת Whisper. בינתיים אפשר להקליד."
+                        else "The phone's speech recognition isn't ready for English. Easiest fix: Settings → Speech engine → download Whisper. You can type meanwhile.")
                 }
-                is Speech.Event.Error -> voice = VoiceUi.Failed(if (he) "הזיהוי נכשל (${e.code})." else "Recognition failed (${e.code}).")
+                is Speech.Event.Error -> voice = VoiceUi.Failed(if (he) "הזיהוי נכשל (${e.code}). אפשר להוריד את Whisper בהגדרות ← מנוע דיבור, או להקליד."
+                    else "Recognition failed (${e.code}). You can download Whisper in Settings → Speech engine, or type.")
             }
         }
     }

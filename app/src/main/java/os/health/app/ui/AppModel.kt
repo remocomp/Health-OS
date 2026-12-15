@@ -140,7 +140,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) { message = e.message; onDone(false) }
     }
 
+    /** Technical details of the previous crash, shown once so they can be copied and sent. */
+    var lastCrash by MainState<String?>(null)
+        internal set
+
     init {
+        lastCrash = os.health.app.CrashLog.takeLast(app)
         // Two small file checks, done synchronously so the first frame already shows the right screen.
         state = try {
             if (Vault.exists(app)) {
@@ -158,7 +163,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun io(block: suspend () -> Unit) = viewModelScope.launch(Dispatchers.IO) {
         busy = true
-        try { block() } catch (e: Exception) { message = e.message ?: e.javaClass.simpleName } finally { busy = false; bumpVersion() }
+        try { block() } catch (e: Throwable) { message = e.message ?: e.javaClass.simpleName } finally { busy = false; bumpVersion() }
     }
 
     // ---------- vault ----------
@@ -251,7 +256,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun saveLog(text: String, recognizer: String) = io {
         val r = repo ?: return@io
         val now = ZonedDateTime.now(r.zone)
-        val p = EnglishParser.parse(text, now)
+        // Never lose what was said: if reading it fails, the words are kept as a note for review.
+        val p = try { EnglishParser.parse(text, now) } catch (e: Throwable) {
+            os.health.core.voice.ParseResult(listOf(os.health.core.voice.ParsedEvent(os.health.core.voice.EventKind.NOTE,
+                os.health.core.voice.Assertion.OCCURRED, os.health.core.voice.EventTime(now, os.health.core.voice.TimePrecision.MINUTE),
+                mapOf("_text" to text), text.indices, true)), null, false, "fallback")
+        }
         val saved = r.saveCapture(text, p, now, recognizer, "en")
         saved.careItemId?.let { Reminders.schedule(getApplication(), r, it) }
         lastSaved = saved to p

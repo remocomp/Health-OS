@@ -92,9 +92,11 @@ class MemoryRecorder {
             AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 32000))
         } catch (e: Exception) { return false }
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return false }
-        count = 0; running.set(true)
-        rec.startRecording()
+        count = 0
+        try { rec.startRecording() } catch (e: Throwable) { rec.release(); return false }
+        running.set(true)
         thread = Thread {
+          try {
             val buf = ShortArray(1600)
             while (running.get() && count < 16000 * maxSeconds) {
                 val n = rec.read(buf, 0, buf.size)
@@ -103,7 +105,12 @@ class MemoryRecorder {
                 for (i in 0 until n) samples[count + i] = buf[i] / 32768f
                 count += n
             }
-            rec.stop(); rec.release()
+          } catch (_: Throwable) {
+          } finally {
+            running.set(false)
+            try { rec.stop() } catch (_: Throwable) {}
+            rec.release()
+          }
         }.also { it.start() }
         return true
     }

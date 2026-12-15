@@ -60,3 +60,25 @@ class RegimenParserTest {
         assertTrue(regs("maybe I'll stop coffee tomorrow").isEmpty())
     }
 }
+
+class ParserRobustnessTest {
+    private val now = ZonedDateTime.of(LocalDateTime.parse("2026-12-15T21:00"), ZoneId.of("Europe/Lisbon"))
+
+    /** Long, messy dictation must parse quickly and never throw. */
+    @Test fun longRealisticDictation() {
+        val texts = listOf(
+            "So currently I'm taking magnesium glycinate 400 milligrams every night before bed, vitamin D3 2000 IU every morning with breakfast, " +
+                "omega 3 fish oil two softgels a day, creatine monohydrate 5 grams a day after training, zinc 15 mg every other day, " +
+                "ashwagandha 600 mg in the evening, a multivitamin once a day and probiotics on an empty stomach in the morning and also vitamin C 500 mg twice a day",
+            "um I take uh magnesium and uh vitamin D and um omega three and creatine and um zinc",
+            "I take " + "magnesium ".repeat(200),
+            "My current supplements are magnesium, vitamin D, omega 3, creatine, zinc, ashwagandha, multivitamin, probiotics, vitamin C, B12, iron, curcumin, CoQ10",
+        )
+        for (t in texts) {
+            val t0 = System.nanoTime()
+            EnglishParser.parse(t, now)
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            assertTrue(ms < 1500, "took $ms ms: ${t.take(40)}")
+        }
+    }
+}
