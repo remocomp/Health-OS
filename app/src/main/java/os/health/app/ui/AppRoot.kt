@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import os.health.app.data.Repo
 import os.health.app.importer.LabImporter
@@ -98,7 +99,23 @@ private fun Main(m: AppModel, repo: Repo) {
     val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun askNotifications() { if (Build.VERSION.SDK_INT >= 33) notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
+    val scope = rememberCoroutineScope()
+    var ticker by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
     fun startListening() {
+        if (m.whisper.available()) {
+            if (!m.recorder.start()) { voice = VoiceUi.Failed(if (he) "לא ניתן להפעיל את המיקרופון." else "Could not start the microphone."); return }
+            voice = VoiceUi.Recording(0)
+            ticker = scope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(500)
+                    val s = m.recorder.seconds().toInt()
+                    if (voice is VoiceUi.Recording) voice = VoiceUi.Recording(s)
+                    if (s >= m.recorder.maxSeconds) break
+                }
+            }
+            return
+        }
         if (!m.speech.available()) {
             voice = VoiceUi.Failed(if (he) "זיהוי דיבור על המכשיר לא זמין בטלפון הזה. אפשר להקליד." else "On-device speech recognition is not available on this phone. You can type.")
             return
@@ -133,8 +150,24 @@ private fun Main(m: AppModel, repo: Repo) {
         bottomBar = {
             Column {
                 voice?.let { v ->
-                    VoicePanel(v, onStop = { m.speech.stop() }, onCancel = { m.speech.cancel(); voice = null }, onRetry = { startListening() },
-                        onType = { m.speech.cancel(); voice = VoiceUi.Typing(it) },
+                    VoicePanel(v,
+                        onStop = {
+                            if (v is VoiceUi.Recording) {
+                                ticker?.cancel()
+                                val audio = m.recorder.stop()
+                                if (audio.size < 16000 / 2) voice = VoiceUi.Failed(if (he) "ההקלטה קצרה מדי." else "The recording was too short.")
+                                else {
+                                    voice = VoiceUi.Processing
+                                    m.transcribeAndSave(audio) { ok ->
+                                        voice = if (ok) null else VoiceUi.Failed(if (he) "לא זוהה דיבור. אפשר לנסות שוב או להקליד." else "No speech recognized. Retry or type.")
+                                        if (ok) clarifyIndex = 0
+                                    }
+                                }
+                            } else m.speech.stop()
+                        },
+                        onCancel = { ticker?.cancel(); if (v is VoiceUi.Recording) m.recorder.cancel() else m.speech.cancel(); voice = null },
+                        onRetry = { startListening() },
+                        onType = { ticker?.cancel(); if (v is VoiceUi.Recording) m.recorder.cancel() else m.speech.cancel(); voice = VoiceUi.Typing(it) },
                         onSaveTyped = { voice = null; m.saveLog(it, "typed"); clarifyIndex = 0 })
                 }
                 m.lastSaved?.let { (saved, parse) ->
@@ -273,7 +306,9 @@ private fun Screen(
             val ctx = LocalContext.current
             val store = remember { ProviderStore(ctx) }
             val providers = load(route, emptyList<os.health.app.vault.ProviderConfig>()) { store.list() }
-            SettingsScreen(he, m.speech.available(), providers, onLanguage = m::setLanguage, onBackup = onBackup,
+            val speechInfo = load(route to "speech", SpeechInfo(null, emptyList())) { SpeechInfo(m.whisper.model, m.latencies()) }
+            SettingsScreen(he, m.speech.available() || m.whisper.available(), providers, onLanguage = m::setLanguage, onBackup = onBackup,
+                speech = speechInfo, modelProgress = m.modelProgress, onDownloadModel = m::downloadModel, onDeleteModel = m::deleteModel,
                 onCheckCode = { repo.vault.checkRecoveryCode(it) },
                 onAddProvider = { store.add(it); m.bump() }, onRemoveProvider = { store.remove(it); m.bump() }, onBack = { m.back() })
         }

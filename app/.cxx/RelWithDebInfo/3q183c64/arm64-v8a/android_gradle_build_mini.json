@@ -1,0 +1,62 @@
+{
+  "buildFiles": [
+    "/home/claude/health-os/app/src/main/cpp/CMakeLists.txt",
+    "/home/claude/health-os/third_party/whisper.cpp/CMakeLists.txt",
+    "/home/claude/health-os/third_party/whisper.cpp/ggml/CMakeLists.txt",
+    "/home/claude/health-os/third_party/whisper.cpp/ggml/src/CMakeLists.txt",
+    "/home/claude/health-os/third_party/whisper.cpp/ggml/src/ggml-cpu/CMakeLists.txt",
+    "/home/claude/health-os/third_party/whisper.cpp/src/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/opt/android-sdk/cmake/3.31.5/bin/ninja",
+      "-C",
+      "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/opt/android-sdk/cmake/3.31.5/bin/ninja",
+    "-C",
+    "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "whisper::@63d3ec8989aed7458de8": {
+      "artifactName": "whisper",
+      "abi": "arm64-v8a",
+      "output": "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a/whisper/src/libwhisper.a",
+      "runtimeFiles": []
+    },
+    "hoswhisper::@6890427a1f51a3e7e1df": {
+      "artifactName": "hoswhisper",
+      "abi": "arm64-v8a",
+      "output": "/home/claude/health-os/app/build/intermediates/cxx/RelWithDebInfo/3q183c64/obj/arm64-v8a/libhoswhisper.so",
+      "runtimeFiles": []
+    },
+    "parakeet::@63d3ec8989aed7458de8": {
+      "artifactName": "parakeet",
+      "abi": "arm64-v8a",
+      "output": "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a/whisper/src/libparakeet.a",
+      "runtimeFiles": []
+    },
+    "ggml::@1d562b45171badc9bf5f": {
+      "artifactName": "ggml",
+      "abi": "arm64-v8a",
+      "output": "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a/whisper/ggml/src/libggml.a",
+      "runtimeFiles": []
+    },
+    "ggml-base::@1d562b45171badc9bf5f": {
+      "artifactName": "ggml-base",
+      "abi": "arm64-v8a",
+      "output": "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a/whisper/ggml/src/libggml-base.a",
+      "runtimeFiles": []
+    },
+    "ggml-cpu::@1d562b45171badc9bf5f": {
+      "artifactName": "ggml-cpu",
+      "abi": "arm64-v8a",
+      "output": "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a/whisper/ggml/src/libggml-cpu.a",
+      "runtimeFiles": []
+    }
+  }
+}

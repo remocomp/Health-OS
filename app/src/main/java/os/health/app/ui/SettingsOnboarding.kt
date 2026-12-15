@@ -29,17 +29,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import os.health.app.vault.ProviderConfig
+import os.health.app.voice.SpeechModel
+import os.health.app.voice.SpeechModels
+
+data class SpeechInfo(val model: SpeechModel?, val latenciesMs: List<Long>)
 
 data class Capability(val en: String, val he: String, val active: Boolean, val noteEn: String, val noteHe: String)
 
-fun capabilities(speechAvailable: Boolean) = listOf(
+fun capabilities(speechAvailable: Boolean, whisper: Boolean = false) = listOf(
     Capability("Lab import (HealthOS_Import ZIP/JSON)", "ייבוא בדיקות (ZIP/JSON)", true, "Active", "פעיל"),
     Capability("Reading PDFs and scans directly", "קריאה ישירה של PDF וסריקות", false, "Not yet: use the JSON route", "עדיין לא: דרך קובץ JSON"),
     Capability("Voice log, English", "תיעוד קולי באנגלית", speechAvailable,
         if (speechAvailable) "Active: Android on-device recognizer" else "Unavailable on this phone: use Write",
         if (speechAvailable) "פעיל: זיהוי דיבור על המכשיר" else "לא זמין בטלפון הזה: אפשר לכתוב"),
     Capability("Voice log, Hebrew", "תיעוד קולי בעברית", false, "Not yet", "עדיין לא"),
-    Capability("Whisper speech engine", "מנוע Whisper", false, "Pending your approval to add it", "ממתין לאישורך להוספה"),
+    Capability("Whisper speech engine", "מנוע Whisper", whisper, if (whisper) "Active, on the phone" else "Download a model below", if (whisper) "פעיל, בטלפון" else "צריך להוריד מודל למטה"),
     Capability("Encrypted backup file", "קובץ גיבוי מוצפן", true, "Active: save it to Drive from the file picker", "פעיל: אפשר לשמור ל־Drive דרך בוחר הקבצים"),
     Capability("Automatic Google Drive backup", "גיבוי אוטומטי ל־Google Drive", false, "Not yet: needs a Google Cloud project", "עדיין לא: דורש פרויקט Google Cloud"),
     Capability("Fitbit via Health Connect", "פיטביט דרך Health Connect", false, "Not yet", "עדיין לא"),
@@ -50,7 +54,9 @@ fun capabilities(speechAvailable: Boolean) = listOf(
 @Composable
 fun SettingsScreen(
     hebrew: Boolean, speechAvailable: Boolean, providers: List<ProviderConfig>,
-    onLanguage: (Boolean) -> Unit, onBackup: () -> Unit, onCheckCode: (String) -> Boolean,
+    onLanguage: (Boolean) -> Unit, onBackup: () -> Unit,
+    speech: SpeechInfo, modelProgress: Float?, onDownloadModel: (SpeechModel) -> Unit, onDeleteModel: () -> Unit,
+    onCheckCode: (String) -> Boolean,
     onAddProvider: (ProviderConfig) -> Unit, onRemoveProvider: (String) -> Unit, onBack: () -> Unit,
 ) {
     var code by remember { mutableStateOf("") }
@@ -64,6 +70,22 @@ fun SettingsScreen(
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (hebrew) Button(onClick = {}) { Text("עברית") } else OutlinedButton(onClick = { onLanguage(true) }) { Text("עברית") }
                 if (!hebrew) Button(onClick = {}) { Text("English") } else OutlinedButton(onClick = { onLanguage(false) }) { Text("English") }
+            }
+            Section(tr("Speech engine", "מנוע דיבור"))
+            if (speech.model != null) {
+                val med = speech.latenciesMs.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
+                RowItem("Whisper · ${speech.model.id}", med?.let { tr("Median transcription time ${it} ms (last ${speech.latenciesMs.size})",
+                    "זמן תמלול חציוני ${ltr("$it ms")} (${ltr(speech.latenciesMs.size.toString())} אחרונות)") } ?: tr("No recordings yet", "עדיין אין הקלטות"), tr("Active", "פעיל"))
+                TextButton(onClick = onDeleteModel, modifier = Modifier.padding(horizontal = 16.dp)) { Text(tr("Remove model", "הסרת המודל")) }
+            } else {
+                Note(tr("Whisper runs fully on the phone. It needs a one time download from Hugging Face (a fixed, verified file). Nothing else uses the network.",
+                    "Whisper רץ כולו בטלפון. צריך הורדה חד פעמית מ־Hugging Face (קובץ קבוע ומאומת). שום דבר אחר לא משתמש ברשת."))
+                if (modelProgress != null) androidx.compose.material3.LinearProgressIndicator({ modelProgress }, Modifier.fillMaxWidth().padding(16.dp))
+                else SpeechModels.catalog.forEach { mdl ->
+                    OutlinedButton(onClick = { onDownloadModel(mdl) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+                        Text(tr("Download: ", "הורדה: ") + if (hebrew) mdl.labelHe else mdl.label)
+                    }
+                }
             }
             Section(tr("Audio", "שמע"))
             Note(tr("Mode A: speech is recognized on the phone and no audio is stored by Health OS.",
@@ -81,7 +103,7 @@ fun SettingsScreen(
             }
         }
         item { Section(tr("What works on this phone", "מה פעיל בטלפון הזה")) }
-        items(capabilities(speechAvailable)) { c ->
+        items(capabilities(speechAvailable, speech.model != null)) { c ->
             RowItem(if (hebrew) c.he else c.en, if (hebrew) c.noteHe else c.noteEn, if (c.active) tr("Active", "פעיל") else tr("Off", "כבוי"), warn = !c.active)
         }
         item {

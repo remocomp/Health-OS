@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Used only to download a speech model, after consent, from one pinned Hugging Face revision. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".HealthApp"

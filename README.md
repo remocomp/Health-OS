@@ -27,3 +27,9 @@ Settings → Create encrypted backup → choose Google Drive in the picker. On a
 
 ## Encryption
 A random AES-256-GCM data keyset per vault, wrapped by an Android Keystore key and separately by a 160-bit recovery code (HKDF). Every ciphertext binds format, vault id and object id. The database passphrase is derived from the keyset. OS backups are disabled.
+
+## Updates
+Every push to `main` runs the tests, builds, signs with the same key and publishes a GitHub Release. On the phone, Obtainium (free, open source) watches this repository's releases and installs each update over the current version, keeping all data.
+
+## Speech
+English voice uses whisper.cpp (pinned in `scripts/fetch-whisper.sh`) with a model downloaded once in Settings and verified by SHA-256. If no model is installed, the app falls back to Android's on-device recognizer, never a cloud one.

@@ -1,5 +1,11 @@
 name: build
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: release, cancel-in-progress: false }
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -9,19 +15,29 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.14.3" }
+      - name: Fetch pinned whisper.cpp
+        run: ./scripts/fetch-whisper.sh
       - name: Tests
         run: gradle :core:test :app:testDebugUnitTest --console=plain
-      - name: Signing key
-        if: env.HOS_KEYSTORE_B64 != ''
-        env: { HOS_KEYSTORE_B64: "${{ secrets.HOS_KEYSTORE_B64 }}" }
-        run: echo "$HOS_KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/release.jks
-      - name: Release APK
+      - name: Decrypt signing key
+        env: { PW: "${{ secrets.HOS_SIGNING_PASSWORD }}" }
+        run: |
+          test -n "$PW" || { echo "Add the HOS_SIGNING_PASSWORD secret"; exit 1; }
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in signing/release.jks.enc -out "$RUNNER_TEMP/release.jks" -pass env:PW
+      - name: Build signed APK
         env:
-          HOS_KEYSTORE: ${{ secrets.HOS_KEYSTORE_B64 != '' && format('{0}/release.jks', runner.temp) || '' }}
-          HOS_KEYSTORE_PASSWORD: ${{ secrets.HOS_KEYSTORE_PASSWORD }}
-        run: gradle :app:assembleRelease --console=plain
-      - uses: actions/upload-artifact@v4
-        with: { name: health-os-apk, path: app/build/outputs/apk/release/*.apk }
+          HOS_KEYSTORE: ${{ runner.temp }}/release.jks
+          HOS_KEYSTORE_PASSWORD: ${{ secrets.HOS_SIGNING_PASSWORD }}
+        run: |
+          gradle :app:assembleRelease --console=plain
+          cp app/build/outputs/apk/release/app-release.apk "HealthOS-0.2.${{ github.run_number }}.apk"
+          rm -f "$RUNNER_TEMP/release.jks"
+      - name: Publish release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "v0.2.${{ github.run_number }}" "HealthOS-0.2.${{ github.run_number }}.apk" \
+            --title "Health OS 0.2.${{ github.run_number }}" \
+            --notes "$(git log -1 --format=%s)"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screens, path: app/build/screens }

@@ -1,0 +1,107 @@
+{
+	"backtraceGraph" : 
+	{
+		"commands" : 
+		[
+			"install"
+		],
+		"files" : 
+		[
+			"/home/claude/health-os/third_party/whisper.cpp/ggml/CMakeLists.txt"
+		],
+		"nodes" : 
+		[
+			{
+				"file" : 0
+			},
+			{
+				"command" : 0,
+				"file" : 0,
+				"line" : 353,
+				"parent" : 0
+			},
+			{
+				"command" : 0,
+				"file" : 0,
+				"line" : 354,
+				"parent" : 0
+			},
+			{
+				"command" : 0,
+				"file" : 0,
+				"line" : 418,
+				"parent" : 0
+			}
+		]
+	},
+	"installers" : 
+	[
+		{
+			"backtrace" : 1,
+			"component" : "Unspecified",
+			"destination" : "lib",
+			"paths" : 
+			[
+				"whisper/ggml/src/libggml.a"
+			],
+			"targetId" : "ggml::@1d562b45171badc9bf5f",
+			"targetIndex" : 0,
+			"type" : "target"
+		},
+		{
+			"backtrace" : 1,
+			"component" : "Unspecified",
+			"destination" : "include",
+			"paths" : 
+			[
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-cpu.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-alloc.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-backend.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-blas.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-cann.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-cpp.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-cuda.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-opt.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-metal.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-rpc.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-virtgpu.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-sycl.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-vulkan.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-webgpu.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-zendnn.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/ggml-openvino.h",
+				"/home/claude/health-os/third_party/whisper.cpp/ggml/include/gguf.h"
+			],
+			"type" : "file"
+		},
+		{
+			"backtrace" : 2,
+			"component" : "Unspecified",
+			"destination" : "lib",
+			"paths" : 
+			[
+				"whisper/ggml/src/libggml-base.a"
+			],
+			"targetId" : "ggml-base::@1d562b45171badc9bf5f",
+			"targetIndex" : 1,
+			"type" : "target"
+		},
+		{
+			"backtrace" : 3,
+			"component" : "Unspecified",
+			"destination" : "lib/cmake/ggml",
+			"paths" : 
+			[
+				"/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a/whisper/ggml/ggml-config.cmake",
+				"/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a/whisper/ggml/ggml-config-version.cmake"
+			],
+			"type" : "file"
+		}
+	],
+	"paths" : 
+	{
+		"build" : "whisper/ggml",
+		"source" : "/home/claude/health-os/third_party/whisper.cpp/ggml"
+	}
+}

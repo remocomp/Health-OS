@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.22)
+project(healthos_whisper LANGUAGES C CXX)
+
+set(WHISPER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/whisper.cpp)
+if(NOT EXISTS ${WHISPER_DIR}/CMakeLists.txt)
+    message(FATAL_ERROR "whisper.cpp missing: run scripts/fetch-whisper.sh")
+endif()
+
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
+set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(CMAKE_BUILD_TYPE Release)
+add_subdirectory(${WHISPER_DIR} whisper EXCLUDE_FROM_ALL)
+
+add_library(hoswhisper SHARED jni.cpp)
+target_link_libraries(hoswhisper PRIVATE whisper android log)
+target_compile_options(hoswhisper PRIVATE -O3)

@@ -8,7 +8,7 @@
 | Reading PDFs and scans directly (OCR) | Not built | Use the JSON route for now |
 | Voice log, English | Active where the phone has Android on-device recognition | Audio mode A; never a cloud recognizer |
 | Voice log, Hebrew | Not built | |
-| Whisper (whisper.cpp) engine | Not built | Adding the native source was blocked by the build sandbox's safety check; needs owner approval |
+| Whisper (whisper.cpp) engine, English | Active after a one time model download | Pinned model revision, SHA-256 verified, audio in memory only |
 | Typed log | Active | Same parser as voice |
 | Follow-up reminders | Active | One local notification on the due date, generic text |
 | Encrypted backup file and verified restore | Active | Manual: save the file to Drive from the picker |
@@ -16,4 +16,4 @@
 | Google account binding per vault | Not built | Comes with Drive |
 | Fitbit via Health Connect | Not built | |
 | AI providers | Registry only, off | Keys are stored encrypted, never backed up, never used yet |
-| Network access | None | The app has no INTERNET permission in this version |
+| Network access | Model download only | One pinned Hugging Face revision, after consent |

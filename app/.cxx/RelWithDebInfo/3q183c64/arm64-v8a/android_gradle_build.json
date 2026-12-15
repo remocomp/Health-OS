@@ -1,0 +1,75 @@
+{
+  "buildFiles": [
+    "/home/claude/health-os/app/src/main/cpp/CMakeLists.txt",
+    "/home/claude/health-os/third_party/whisper.cpp/CMakeLists.txt",
+    "/home/claude/health-os/third_party/whisper.cpp/ggml/CMakeLists.txt",
+    "/home/claude/health-os/third_party/whisper.cpp/ggml/src/CMakeLists.txt",
+    "/home/claude/health-os/third_party/whisper.cpp/ggml/src/ggml-cpu/CMakeLists.txt",
+    "/home/claude/health-os/third_party/whisper.cpp/src/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/opt/android-sdk/cmake/3.31.5/bin/ninja",
+      "-C",
+      "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/opt/android-sdk/cmake/3.31.5/bin/ninja",
+    "-C",
+    "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "ggml::@1d562b45171badc9bf5f": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "ggml",
+      "output": "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a/whisper/ggml/src/libggml.a"
+    },
+    "ggml-base::@1d562b45171badc9bf5f": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "ggml-base",
+      "output": "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a/whisper/ggml/src/libggml-base.a"
+    },
+    "ggml-cpu::@1d562b45171badc9bf5f": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "ggml-cpu",
+      "output": "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a/whisper/ggml/src/libggml-cpu.a"
+    },
+    "hoswhisper::@6890427a1f51a3e7e1df": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "hoswhisper",
+      "output": "/home/claude/health-os/app/build/intermediates/cxx/RelWithDebInfo/3q183c64/obj/arm64-v8a/libhoswhisper.so",
+      "runtimeFiles": []
+    },
+    "parakeet::@63d3ec8989aed7458de8": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "parakeet",
+      "output": "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a/whisper/src/libparakeet.a"
+    },
+    "whisper::@63d3ec8989aed7458de8": {
+      "toolchain": "toolchain",
+      "abi": "arm64-v8a",
+      "artifactName": "whisper",
+      "output": "/home/claude/health-os/app/.cxx/RelWithDebInfo/3q183c64/arm64-v8a/whisper/src/libwhisper.a"
+    }
+  },
+  "toolchains": {
+    "toolchain": {
+      "cCompilerExecutable": "/opt/android-sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang.lld",
+      "cppCompilerExecutable": "/opt/android-sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++.lld"
+    }
+  },
+  "cFileExtensions": [
+    "c"
+  ],
+  "cppFileExtensions": [
+    "cpp"
+  ]
+}

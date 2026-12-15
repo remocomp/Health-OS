@@ -20,7 +20,11 @@ import os.health.app.data.SavedCapture
 import os.health.app.importer.LabImporter
 import os.health.app.importer.StageResult
 import os.health.app.vault.Vault
+import os.health.app.voice.MemoryRecorder
 import os.health.app.voice.Speech
+import os.health.app.voice.SpeechModel
+import os.health.app.voice.SpeechModels
+import os.health.app.voice.WhisperEngine
 import os.health.core.care.CareOrigin
 import os.health.core.voice.EnglishParser
 import os.health.core.voice.ParseResult
@@ -67,6 +71,34 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val repo get() = (state as? VaultState.Ready)?.repo
     val route get() = stack.last()
     val speech = Speech(app)
+    val whisper = WhisperEngine(app)
+    val recorder = MemoryRecorder()
+    var modelProgress by mutableStateOf<Float?>(null)
+    private val stats = app.getSharedPreferences("speech_stats", android.content.Context.MODE_PRIVATE) // numbers only
+
+    /** Last transcription times in ms (no content), for the device check in Settings. */
+    fun latencies(): List<Long> = stats.getString("ms", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+
+    fun downloadModel(m: SpeechModel) = viewModelScope.launch(Dispatchers.IO) {
+        modelProgress = 0f
+        try { SpeechModels.download(getApplication(), m) { modelProgress = it }
+            message = if (hebrew) "מודל הדיבור הותקן ואומת" else "Speech model installed and verified"
+        } catch (e: Exception) { message = (if (hebrew) "ההורדה נכשלה: " else "Download failed: ") + e.message }
+        finally { modelProgress = null; version++ }
+    }
+
+    fun deleteModel() { whisper.release(); SpeechModels.delete(getApplication()); version++ }
+
+    /** Whisper path: audio exists only in memory and is cleared after transcription. */
+    fun transcribeAndSave(audio: FloatArray, onDone: (Boolean) -> Unit) = viewModelScope.launch {
+        try {
+            val (text, ms) = whisper.transcribe(audio)
+            stats.edit().putString("ms", (latencies() + ms).takeLast(20).joinToString(",")).apply()
+            if (text.isBlank() || text == "[BLANK_AUDIO]") { onDone(false); return@launch }
+            saveLog(text, whisper.name)
+            onDone(true)
+        } catch (e: Exception) { message = e.message; onDone(false) }
+    }
 
     init {
         viewModelScope.launch(Dispatchers.IO) {

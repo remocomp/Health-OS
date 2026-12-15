@@ -89,7 +89,7 @@ class ScreenshotTest {
     @Test fun timelineHe() { val (r, _) = repo(); shot("09_timeline_he") { TimelineScreen(r.timeline(), true) {} } }
     @Test fun askHe() { val (r, _) = repo(); shot("10_ask_he") { AskScreen(true, { r.search(it) }, r.analyses(), {}, {}, {}, {}) } }
     @Test fun visitEn() { val (r, _) = repo(); shot("11_visit_summary_en", he = false) { VisitSummaryScreen(buildVisitSummary(r, false), {}, {}) } }
-    @Test fun settingsHe() = shot("12_settings_he") { SettingsScreen(true, true, emptyList(), {}, {}, { true }, {}, {}, {}) }
+    @Test fun settingsHe() = shot("12_settings_he") { SettingsScreen(true, true, emptyList(), {}, {}, SpeechInfo(null, emptyList()), null, {}, {}, { true }, {}, {}, {}) }
     @Test fun recoveryHe() = shot("13_recovery_code_he") { RecoveryCodeScreen("7KQ2-M9XD-4TPA-RW3H-ZC8N-5BVE-JY61-QF0G") { true } }
     @Test fun welcome() = shot("14_welcome") { WelcomeScreen({}, {}) }
 
@@ -98,6 +98,10 @@ class ScreenshotTest {
             SavedBar(listOf("CAFFEINE", "SLEEP_AWAKENING"), true, {}, {})
             VoicePanel(VoiceUi.Listening("Yesterday at two in the afternoon I drank coffee"), {}, {}, {}, {}, {})
         }
+    }
+
+    @Test fun recordingHe() = shot("17_recording_he") {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { VoicePanel(VoiceUi.Recording(7), {}, {}, {}, {}, {}) }
     }
 
     @Test fun clarifyEn() {

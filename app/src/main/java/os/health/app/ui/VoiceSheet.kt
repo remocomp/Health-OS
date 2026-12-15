@@ -32,6 +32,8 @@ import os.health.core.voice.ParsedEvent
 
 sealed interface VoiceUi {
     data class Listening(val partial: String) : VoiceUi
+    data class Recording(val seconds: Int) : VoiceUi
+    data object Processing : VoiceUi
     data class Failed(val message: String) : VoiceUi
     data class Typing(val initial: String) : VoiceUi
 }
@@ -56,6 +58,24 @@ fun VoicePanel(state: VoiceUi, onStop: () -> Unit, onCancel: () -> Unit, onRetry
                         }
                         TextButton(onClick = { onType(state.partial) }) { Text(tr("Type instead", "להקליד")) }
                     }
+                }
+                is VoiceUi.Recording -> {
+                    Text(tr("Recording… (English)", "מקליט… (באנגלית)"), style = MaterialTheme.typography.titleMedium)
+                    Text(ltr("%d:%02d".format(state.seconds / 60, state.seconds % 60)) + tr("  · audio stays in memory only", "  · השמע נשאר בזיכרון בלבד"),
+                        style = MaterialTheme.typography.bodyLarge)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onCancel) { Text(tr("Cancel", "ביטול")) }
+                        val stop = tr("Stop and save", "עצירה ושמירה")
+                        Surface(onClick = onStop, shape = CircleShape, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(72.dp).semantics { contentDescription = stop }) {
+                            Icon(AppIcons.Stop, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(20.dp))
+                        }
+                        TextButton(onClick = { onType("") }) { Text(tr("Type instead", "להקליד")) }
+                    }
+                }
+                VoiceUi.Processing -> {
+                    Text(tr("Transcribing on the phone…", "מתמלל בטלפון…"), style = MaterialTheme.typography.titleMedium)
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 is VoiceUi.Failed -> {
                     Text(state.message, style = MaterialTheme.typography.bodyLarge)
