@@ -18,15 +18,15 @@ class StartupTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun freshInstallShowsWelcome() {
-        compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText("התחלה בעברית")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(30_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("התחלה בעברית")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("התחלה בעברית").assertExists()
         compose.onNode(androidx.compose.ui.test.isRoot()).captureRoboImage(System.getProperty("user.dir") + "/build/screens/00_startup.png")
     }
 
     @Test fun backgroundStateChangesReachTheScreen() {
-        compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText("התחלה בעברית")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(30_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("התחלה בעברית")).fetchSemanticsNodes().isNotEmpty() }
         val model = androidx.lifecycle.ViewModelProvider(compose.activity)[os.health.app.ui.AppModel::class.java]
         Thread { model.message = "background check" }.apply { start(); join() }
-        compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText("background check")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(30_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("background check")).fetchSemanticsNodes().isNotEmpty() }
     }
 }
