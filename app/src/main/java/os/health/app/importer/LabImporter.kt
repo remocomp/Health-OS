@@ -186,9 +186,11 @@ class LabImporter(private val vault: Vault, private val now: () -> Long = System
                     markers += nameKey
                     var state = if (c.reliable) "STAGED_RELIABLE" else "NEEDS_REVIEW"
                     if (doc.collectedOn != null) {
+                        // Same test, same draw date, same specimen and a comparable unit = the same measurement.
+                        val unitKey = unitCategory(c.analyte?.code, row.unit)
                         val same = existing.filter { (r, d, _) ->
                             d == doc.collectedOn && (r.analyteCode ?: ("raw:" + Analytes.normalizeName(r.rawName))) == nameKey &&
-                                (r.specimen ?: "") == (row.specimen ?: "")
+                                (r.specimen ?: "") == (row.specimen ?: "") && unitCategory(r.analyteCode, r.unit) == unitKey
                         }
                         if (same.isNotEmpty()) {
                             val identical = same.any { (r, _, _) -> sameValue(r.decimalValue ?: r.rawValue, row.decimalValue ?: row.rawValue) &&
@@ -220,6 +222,15 @@ class LabImporter(private val vault: Vault, private val now: () -> Long = System
 
     fun summary(batchId: String): BatchSummary =
         json.decodeFromString(BatchSummary.serializer(), vault.db.labs().batch(batchId)!!.summaryJson)
+
+    private fun unitCategory(code: String?, unit: String?): String {
+        val a = code?.let { Analytes.byCode(it) }
+        val u = Analytes.normalizeUnit(unit)
+        return when {
+            a != null && (u == a.canonicalUnit || (u != null && a.conversions.containsKey(u))) -> a.canonicalUnit
+            else -> u ?: unit?.trim()?.lowercase().orEmpty()
+        }
+    }
 
     private fun sameValue(a: String, b: String): Boolean {
         val x = a.trim().replace(',', '.').toBigDecimalOrNull(); val y = b.trim().replace(',', '.').toBigDecimalOrNull()

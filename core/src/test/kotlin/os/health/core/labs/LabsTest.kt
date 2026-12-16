@@ -103,3 +103,12 @@ class LabsTest {
         assertNull(SeriesAnalyzer.analyze(s.single()).difference!!.percent)
     }
 }
+
+class TextResultsTest {
+    @org.junit.jupiter.api.Test fun wordsWithDigitsAreText() {
+        kotlin.test.assertIs<ParsedNumber.Qualitative>(NumberReader.read("É PORTADOR DA MUTAÇÃO A1298C DO GENE MTHFR"))
+        kotlin.test.assertIs<ParsedNumber.Qualitative>(NumberReader.read("Não revelou (< 0,1 g/L)"))
+        kotlin.test.assertIs<ParsedNumber.Ok>(NumberReader.read("< 0,06"))
+        kotlin.test.assertEquals("CL", Analytes.match("CLORETOS (Cl-)")?.code)
+    }
+}

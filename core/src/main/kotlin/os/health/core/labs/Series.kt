@@ -60,7 +60,8 @@ object SeriesBuilder {
             val key = "$nameKey|$specimen|$unitKey"
             val shown = if (p.value.isExactNumber) value else null
             groups.getOrPut(key) { mutableListOf() } += SeriesPoint(p, shown, converted)
-            meta.putIfAbsent(key, Triple(analyte, analyte?.nameEn ?: p.rawName.trim(), displayUnit))
+            val label = (analyte?.nameEn ?: p.rawName.trim()) + if (specimen.isNotEmpty()) " ($specimen)" else ""
+            meta.putIfAbsent(key, Triple(analyte, label, if (p.value.number == null && analyte != null && unit == null) null else displayUnit))
         }
         return groups.map { (k, pts) ->
             val (a, name, unit) = meta.getValue(k)

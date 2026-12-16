@@ -65,6 +65,8 @@ object NumberReader {
             return ParsedNumber.Ok(q, BigDecimal(body.replace(sep, "").replace(dec, ".")))
         }
         if (plain.matches(body)) return ParsedNumber.Ok(q, BigDecimal(body.replace(',', '.')))
+        // Words with incidental digits ("carrier of mutation A1298C", "not found (< 0,1 g/L)") are text results.
+        if (Regex("""\p{L}{3,}""").containsMatchIn(body)) return ParsedNumber.Qualitative(trimmed)
         return ParsedNumber.Ambiguous("could not read '$trimmed'")
     }
 
