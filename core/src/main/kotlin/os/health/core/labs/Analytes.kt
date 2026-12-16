@@ -27,7 +27,7 @@ data class Analyte(
  * has its own unit test.
  */
 object Analytes {
-    const val MAPPING_VERSION = "map-2026.12-2"
+    const val MAPPING_VERSION = "map-2026.12-3"
 
     private fun bd(s: String) = BigDecimal(s)
     private fun div(s: String) = Conversion(BigDecimal.ONE.divide(BigDecimal(s), Conversion.MC))
@@ -87,6 +87,18 @@ object Analytes {
         // ---- added Dec 2026 for the imported Clalit, Cintramédica and Synlab reports ----
         Analyte("FT4", "Free T4", "T4 חופשי", "thyroid", "ng/dL", mapOf("pmol/L" to div("12.87")),
             setOf("t4- free", "t4 free", "f t4 tiroxina livre", "tiroxina livre ft4")),
+        a("ALB_PCT", "Albumin (electrophoresis %)", "אלבומין (אלקטרופורזה %)", "proteins", "%", "albumina %"),
+        a("A1G", "Alpha-1 globulin", "אלפא 1 גלובולין", "proteins", "g/dL", "alfa 1 globulina"),
+        a("A1G_PCT", "Alpha-1 globulin %", "אלפא 1 גלובולין %", "proteins", "%", "alfa 1 globulina %"),
+        a("A2G", "Alpha-2 globulin", "אלפא 2 גלובולין", "proteins", "g/dL", "alfa 2 globulina"),
+        a("A2G_PCT", "Alpha-2 globulin %", "אלפא 2 גלובולין %", "proteins", "%", "alfa 2 globulina %"),
+        a("B1G", "Beta-1 globulin", "בטא 1 גלובולין", "proteins", "g/dL", "beta 1 globulina"),
+        a("B1G_PCT", "Beta-1 globulin %", "בטא 1 גלובולין %", "proteins", "%", "beta 1 globulina %"),
+        a("B2G", "Beta-2 globulin", "בטא 2 גלובולין", "proteins", "g/dL", "beta 2 globulina"),
+        a("B2G_PCT", "Beta-2 globulin %", "בטא 2 גלובולין %", "proteins", "%", "beta 2 globulina %"),
+        a("GAMMAG", "Gamma globulin", "גמא גלובולין", "proteins", "g/dL", "gama globulina"),
+        a("GAMMAG_PCT", "Gamma globulin %", "גמא גלובולין %", "proteins", "%", "gama globulina %"),
+        a("AG_RATIO", "Albumin/globulin ratio", "יחס אלבומין/גלובולין", "proteins", "ratio", "rel.albumina glob.", "relacao albumina globulina"),
         a("WBC", "White blood cells", "תאי דם לבנים", "blood count", "10^9/L", "wbc", "leucocitos", "white blood cells"),
         a("RBC", "Red blood cells", "תאי דם אדומים", "blood count", "10^12/L", "rbc", "eritrocitos"),
         a("HCT", "Hematocrit", "המטוקריט", "blood count", "%", "hct", "hematocrito"),

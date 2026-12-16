@@ -35,6 +35,9 @@ class MigrationAndSupplementsTest {
         assertEquals("Dentist", room.care().item("c1")!!.title)
         assertEquals(0, room.regimens().all().size)
         assertEquals(0, room.observations().count())
+        assertEquals(0, room.notes().all().size)
+        room.notes().upsert(os.health.app.data.MarkerNoteEntity("CREA", "v", "5 g creatine", 1L))
+        assertEquals("5 g creatine", room.notes().all().single().text)
         room.close()
     }
 
@@ -59,5 +62,14 @@ class MigrationAndSupplementsTest {
         assertTrue(repo.pendingRegimenChanges().isEmpty())
         // History is kept: the 2000 IU revision still exists, superseded.
         assertTrue(repo.regimens().any { it.name == "vitamin d" && it.amount == "2000" && it.status == "SUPERSEDED" })
+    }
+
+    @Test fun notesAndRegimensReachInsights() {
+        val repo = Repo(Vault.forTest(ctx, File(ctx.cacheDir, "n" + System.nanoTime())))
+        repo.saveNote("CREA", "  5 g creatine daily ")
+        assertEquals(mapOf("CREA" to "5 g creatine daily"), repo.notes())
+        repo.saveNote("CREA", " ")
+        assertTrue(repo.notes().isEmpty())
+        assertTrue(repo.insights().markers.isEmpty())
     }
 }

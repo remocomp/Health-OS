@@ -70,7 +70,8 @@ class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMi
                 DatePrecision.YEAR -> LocalDate.parse("$it-01-01")
                 else -> null
             } }
-            LabPoint(r.id, r.rawName, r.analyteCode, date, prec, valueOf(r), r.unit, r.specimen, r.method, rep.labName, r.referenceText)
+            // Names the catalog learned after import are matched on read (exact match only), so older imports benefit too.
+            LabPoint(r.id, r.rawName, r.analyteCode ?: Analytes.match(r.rawName)?.code, date, prec, valueOf(r), r.unit, r.specimen, r.method, rep.labName, r.referenceText)
         }
     }
 
@@ -83,6 +84,23 @@ class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMi
 
     fun series(): List<LabSeries> = SeriesBuilder.build(verifiedPoints())
     fun analyses(): List<SeriesAnalysis> = series().map { SeriesAnalyzer.analyze(it) }
+
+    // ---------------- insights ----------------
+
+    fun notes(): Map<String, String> = db.notes().all().associate { it.markerKey to it.text }
+
+    fun saveNote(key: String, text: String) {
+        if (text.isBlank()) db.notes().delete(key)
+        else db.notes().upsert(os.health.app.data.MarkerNoteEntity(key, vault.id, text.trim(), now()))
+    }
+
+    fun regimenRefs(): List<os.health.core.insights.RegimenRef> = regimens()
+        .filter { it.status == "ACTIVE" || it.status == "STOPPED" }
+        .map { os.health.core.insights.RegimenRef(it.name, it.startDate?.let(LocalDate::parse), it.stopDate?.let(LocalDate::parse), it.status == "ACTIVE") }
+
+    fun insights(): os.health.core.insights.InsightReport = os.health.core.insights.Insights.build(
+        analyses(), regimenRefs(), notes(), LocalDate.now(zone),
+        reports = db.labs().allReports().count { r -> db.labs().batch(r.batchId)?.state == "COMMITTED" })
 
     fun reviewQueue(): List<LabResultEntity> =
         db.labs().allResults().filter { it.reviewState == "NEEDS_REVIEW" || it.reviewState == "CONFLICT" }

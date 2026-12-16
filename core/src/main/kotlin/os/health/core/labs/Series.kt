@@ -108,13 +108,11 @@ object SeriesAnalyzer {
         val notes = mutableListOf<String>()
         // Only exact numbers with a real day can be compared; one value per day (latest id wins is
         // not acceptable, so duplicates on the same day are reported instead of picked).
-        val exact = series.points.filter {
+        val sameDay = series.points.filter {
             it.displayValue != null && it.source.drawDate != null && it.source.datePrecision == DatePrecision.DAY
-        }
-        val byDay = exact.groupBy { it.source.drawDate!! }
-        val sameDay = byDay.filterValues { it.size > 1 }.keys
+        }.groupBy { it.source.drawDate!! }.filterValues { g -> g.size > 1 && g.map { it.displayValue!!.stripTrailingZeros() }.distinct().size > 1 }.keys
         if (sameDay.isNotEmpty()) notes += "More than one value on ${sameDay.sorted().joinToString()}; those days are left out of comparisons"
-        val usable = byDay.filterValues { it.size == 1 }.values.map { it.single() }.sortedBy { it.source.drawDate }
+        val usable = comparable(series)
 
         val censored = series.points.count { it.source.value.isNumeric && !it.source.value.isExactNumber }
         if (censored > 0) notes += "$censored result(s) reported as a limit (e.g. <5) are shown but not used in calculations"
@@ -139,6 +137,19 @@ object SeriesAnalyzer {
         else if (trend == null) notes += "No validated trend rule for this marker: history only"
 
         return SeriesAnalysis(series, usable.size, diff, trend, notes)
+    }
+
+    /**
+     * Points that may be compared over time: exact numbers with a real day, one per day. Two equal values on the same
+     * day (a duplicated report) count once; two different values on the same day are left out.
+     */
+    fun comparable(series: LabSeries): List<SeriesPoint> {
+        val exact = series.points.filter {
+            it.displayValue != null && it.source.drawDate != null && it.source.datePrecision == DatePrecision.DAY
+        }
+        return exact.groupBy { it.source.drawDate!! }.values.mapNotNull { g ->
+            if (g.map { it.displayValue!!.stripTrailingZeros() }.distinct().size == 1) g.maxBy { it.source.id } else null
+        }.sortedBy { it.source.drawDate }
     }
 
     private fun same(a: String?, b: String?) =

@@ -138,32 +138,3 @@ fun VisitSummaryScreen(initial: String, onShare: (String) -> Unit, onBack: () ->
         }
     }
 }
-
-/** Short, editable visit summary from verified data only. No interpretation, no advice. */
-fun buildVisitSummary(repo: Repo, he: Boolean): String {
-    val sb = StringBuilder()
-    val analyses = repo.analyses()
-    val today = java.time.LocalDate.now(repo.zone)
-    sb.appendLine(if (he) "סיכום לביקור · $today" else "Visit summary · $today").appendLine()
-    sb.appendLine(if (he) "בדיקות (האחרונה, ומה השתנה מהקודמת):" else "Lab results (latest, and change from previous):")
-    if (analyses.isEmpty()) sb.appendLine(if (he) "• אין תוצאות מאומתות" else "• No verified results")
-    analyses.forEach { a ->
-        val last = a.series.points.last()
-        val name = if (he) a.series.analyte?.nameHe ?: a.series.displayName else a.series.displayName
-        val date = last.source.drawDate?.toString() ?: "?"
-        val diff = a.difference?.let { d -> " (" + (if (d.absolute.signum() > 0) "+" else "") + d.absolute.setScale(displayScale(a.series.points), RoundingMode.HALF_UP).toPlainString() +
-            (if (he) " מאז " else " since ") + d.previous.source.drawDate + ")" } ?: ""
-        sb.appendLine("• $name: ${valueText(last, a.series.displayUnit, displayScale(a.series.points)).replace("⁦", "").replace("⁩", "")} · $date$diff")
-    }
-    val since = today.minusDays(90)
-    val logs = repo.timeline().filter { it.kind in setOf("SYMPTOM", "SUPPLEMENT_DOSE", "SLEEP_QUALITY", "STRESS") && (it.at?.toLocalDate()?.isAfter(since) ?: false) }
-    sb.appendLine().appendLine(if (he) "דיווחים שלי ב־90 הימים האחרונים:" else "What I reported in the last 90 days:")
-    if (logs.isEmpty()) sb.appendLine(if (he) "• אין" else "• None")
-    logs.take(15).forEach { sb.appendLine("• ${it.at?.toLocalDate()} ${kindLabel(it.kind, he)}: ${it.detail}") }
-    val open = repo.reviewQueue().size
-    sb.appendLine().appendLine(if (he) "אי ודאות:" else "Uncertainties:")
-    sb.appendLine(if (open > 0) (if (he) "• ערכים שעדיין לא אומתו מול המקור: $open (לא נכללו)" else "• Values not yet verified against the source: $open (not included)")
-        else (if (he) "• כל הערכים שנכללו אומתו" else "• All included values were verified"))
-    sb.appendLine().appendLine(if (he) "שאלות לרופא/ה:" else "Questions for the doctor:").appendLine("• ")
-    return sb.toString()
-}

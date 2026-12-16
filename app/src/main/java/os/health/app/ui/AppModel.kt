@@ -112,6 +112,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun stopRegimen(id: String, reason: String?) = io { repo!!.stopRegimen(id, LocalDate.now(repo!!.zone), reason); withContext(Dispatchers.Main) { back() } }
     fun deleteRegimen(id: String) = io { repo!!.deleteRegimen(id); withContext(Dispatchers.Main) { back() } }
     fun applyRegimenChange(eventId: String) = io { repo!!.applyRegimenChange(eventId) }
+    fun saveNote(key: String, text: String) = io { repo!!.saveNote(key, text) }
     fun dismissRegimenChange(eventId: String) = io { repo!!.dismissRegimenChange(eventId) }
     var modelProgress by MainState<Float?>(null)
     private val stats = app.getSharedPreferences("speech_stats", android.content.Context.MODE_PRIVATE) // numbers only

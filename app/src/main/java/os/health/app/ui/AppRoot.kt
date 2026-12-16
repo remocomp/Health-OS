@@ -259,12 +259,14 @@ private fun Screen(
                     (if (he) "שינה וכושר מ־Google Health" else "Sleep & fitness from Google Health") to Route.SleepFitness))
         }
         Route.Labs -> {
-            val data = load(route, Pair(emptyList<os.health.core.labs.SeriesAnalysis>(), 0)) { repo.analyses() to repo.reviewQueue().size }
-            LabsList(data.first, he, data.second, { m.stack += Route.Series(it) }, { m.stack += Route.ReviewList }, onUpload, { m.back() })
+            val data = load(route, Pair(null as os.health.core.insights.InsightReport?, 0)) { repo.insights() to repo.reviewQueue().size }
+            LabsOverview(data.first, he, data.second, { m.stack += Route.Series(it) }, { m.stack += Route.ReviewList }, onUpload,
+                { m.stack += Route.VisitSummary }, { m.back() })
         }
         is Route.Series -> {
-            val a = load(route, null as os.health.core.labs.SeriesAnalysis?) { repo.analyses().firstOrNull { it.series.key == route.key } }
-            if (a != null) SeriesDetail(a, he, onPoint = { p ->
+            val mi = load(route, null as os.health.core.insights.MarkerInsight?) { repo.insights().byKey(route.key) }
+            val a = mi?.analysis
+            if (a != null) SeriesDetail(a, he, insight = mi, onSaveNote = { k, t -> m.saveNote(k, t) }, onPoint = { p ->
                 val r = repo.db.labs().result(p.source.id)
                 val rep = r?.let { repo.db.labs().report(it.reportId) }
                 if (rep?.sourceId != null) m.stack += Route.Source(rep.sourceId, r.page, r.rawRow)

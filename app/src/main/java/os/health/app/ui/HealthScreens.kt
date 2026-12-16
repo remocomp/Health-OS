@@ -80,34 +80,6 @@ fun valueText(p: SeriesPoint, unit: String?, scale: Int? = null): String {
     return ltr(listOfNotNull(shown, (if (n != null) unit else p.source.unit)?.takeIf { v.number != null }).joinToString(" "))
 }
 
-@Composable
-fun LabsList(analyses: List<SeriesAnalysis>, hebrew: Boolean, reviewCount: Int, onSeries: (String) -> Unit, onReview: () -> Unit,
-             onUpload: () -> Unit, onBack: () -> Unit) {
-    val bySystem = analyses.groupBy { it.series.analyte?.system ?: "other" }.toSortedMap()
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { ScreenHeader(tr("Blood tests", "בדיקות דם"), onBack) }
-        if (reviewCount > 0) item {
-            RowItem(if (reviewCount == 1) tr("1 value needs checking against the source", "ערך אחד דורש אימות מול המקור")
-                else tr("$reviewCount values need checking against the source", "יש ${ltr(reviewCount.toString())} ערכים שדורשים אימות"),
-                null, tr("Check", "לאימות"), warn = true, onClick = onReview)
-        }
-        if (analyses.isEmpty()) item {
-            Note(tr("No verified lab results yet.", "אין עדיין תוצאות מאומתות."))
-            OutlinedButton(onClick = onUpload, modifier = Modifier.padding(16.dp)) { Text(tr("Upload tests", "העלאת בדיקות")) }
-        }
-        bySystem.forEach { (system, list) ->
-            item { Section(systemName(system, hebrew)) }
-            items(list, key = { it.series.key }) { a ->
-                val last = a.series.points.last()
-                val name = if (hebrew) a.series.analyte?.nameHe ?: a.series.displayName else a.series.displayName
-                val date = last.source.drawDate?.let { fmtDate(it, hebrew) } ?: tr("date missing", "תאריך חסר")
-                val more = if (a.series.points.size > 1) tr(" · ${a.series.points.size} results", " · ${ltr(a.series.points.size.toString())} תוצאות") else ""
-                RowItem(name, valueText(last, a.series.displayUnit, displayScale(a.series.points)) + " · " + date + more) { onSeries(a.series.key) }
-            }
-        }
-    }
-}
-
 fun systemName(s: String, he: Boolean) = when (s) {
     "metabolic" -> if (he) "מטבולי" else "Metabolic"
     "lipids" -> if (he) "שומנים בדם" else "Lipids"
@@ -117,15 +89,25 @@ fun systemName(s: String, he: Boolean) = when (s) {
     "blood count" -> if (he) "ספירת דם" else "Blood count"
     "thyroid" -> if (he) "בלוטת התריס" else "Thyroid"
     "liver" -> if (he) "כבד" else "Liver"
+    "hormones" -> if (he) "הורמונים" else "Hormones"
+    "electrolytes" -> if (he) "מלחים ומינרלים" else "Electrolytes"
+    "proteins" -> if (he) "חלבונים" else "Proteins"
+    "coagulation" -> if (he) "קרישה" else "Coagulation"
+    "inflammation" -> if (he) "דלקת" else "Inflammation"
+    "immunology" -> if (he) "חיסון ונוגדנים" else "Immunology"
+    "muscle" -> if (he) "שריר" else "Muscle"
+    "urine" -> if (he) "שתן" else "Urine"
     else -> if (he) "אחר" else "Other"
 }
 
 @Composable
-fun SeriesDetail(a: SeriesAnalysis, hebrew: Boolean, onPoint: (SeriesPoint) -> Unit, onBack: () -> Unit) {
+fun SeriesDetail(a: SeriesAnalysis, hebrew: Boolean, onPoint: (SeriesPoint) -> Unit, onBack: () -> Unit,
+                 insight: os.health.core.insights.MarkerInsight? = null, onSaveNote: (String, String) -> Unit = { _, _ -> }) {
     val name = if (hebrew) a.series.analyte?.nameHe ?: a.series.displayName else a.series.displayName
     LazyColumn(Modifier.fillMaxSize()) {
         item { ScreenHeader(name, onBack) }
-        item { SeriesChart(a, onPoint) }
+        item { SeriesChart(a, onPoint, insight?.linked.orEmpty(), insight?.range?.takeIf { insight.latest.converted.not() }) }
+        insight?.let { m -> item { MarkerInsightBlock(m, hebrew, onSaveNote) } }
         a.difference?.let { d ->
             item {
                 Section(tr("Latest compared with previous", "האחרונה לעומת הקודמת"))
@@ -141,9 +123,10 @@ fun SeriesDetail(a: SeriesAnalysis, hebrew: Boolean, onPoint: (SeriesPoint) -> U
             }
         }
         a.trend?.let { item { Note(tr("Trend: ${it.description} (rule ${it.ruleId} v${it.ruleVersion})", "מגמה: ${it.description}")) } }
-        if (a.notes.isNotEmpty()) item {
+        val notes = if (insight != null) a.notes.filterNot { it.startsWith("Fewer than") || it.startsWith("No validated trend rule") } else a.notes
+        if (notes.isNotEmpty()) item {
             Section(tr("Notes", "הערות"))
-            a.notes.forEach { Text("• " + noteText(it, hebrew), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) }
+            notes.forEach { Text("• " + noteText(it, hebrew), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) }
         }
         item { Section(tr("All results", "כל התוצאות")) }
         items(a.series.points.reversed()) { p ->
@@ -172,14 +155,21 @@ private fun noteText(n: String, he: Boolean): String {
 
 /** Points only, placed by real date. No lines between points, so gaps are never drawn as data. */
 @Composable
-fun SeriesChart(a: SeriesAnalysis, onPoint: (SeriesPoint) -> Unit) {
+fun SeriesChart(a: SeriesAnalysis, onPoint: (SeriesPoint) -> Unit, regimens: List<os.health.core.insights.RegimenRef> = emptyList(),
+                labRange: os.health.core.insights.RefRange? = null) {
     val pts = a.series.points.filter { it.displayValue != null && it.source.drawDate != null }
     if (pts.size < 2) return
     val color = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outline
+    val warnColor = MaterialTheme.colorScheme.error
     val first = pts.first().source.drawDate!!; val last = pts.last().source.drawDate!!
     val span = maxOf(1L, ChronoUnit.DAYS.between(first, last))
-    val min = pts.minOf { it.displayValue!! }; val max = pts.maxOf { it.displayValue!! }
+    val dMin = pts.minOf { it.displayValue!! }; val dMax = pts.maxOf { it.displayValue!! }
+    val dSpan = (dMax - dMin).takeIf { it.signum() > 0 } ?: dMax.abs().takeIf { it.signum() > 0 } ?: BigDecimal.ONE
+    // A lab limit is drawn when it sits near the data (within half the data's spread); far limits would flatten the points.
+    val near = dSpan.multiply(BigDecimal("0.5"))
+    val limits = listOfNotNull(labRange?.low, labRange?.high).filter { it >= dMin - near && it <= dMax + near }
+    val min = (limits + dMin).min(); val max = (limits + dMax).max()
     val range = (max - min).takeIf { it.signum() > 0 } ?: BigDecimal.ONE
     val desc = tr("Chart of ${pts.size} results", "תרשים של ${pts.size} תוצאות")
     var positions by remember { mutableStateOf(listOf<Pair<Offset, SeriesPoint>>()) }
@@ -197,14 +187,33 @@ fun SeriesChart(a: SeriesAnalysis, onPoint: (SeriesPoint) -> Unit) {
             Offset(x, y) to p
         }
         positions = pos
+        limits.forEach { lim ->
+            val y = h - h * ((lim - min).toFloat() / range.toFloat())
+            drawLine(warnColor, Offset(0f, y), Offset(w, y), 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+            val t = measurer.measure(lim.stripTrailingZeros().toPlainString(), labelStyle.copy(color = warnColor))
+            drawText(t, topLeft = Offset(0f, (y - t.size.height - 2f).coerceAtLeast(0f)))
+        }
+        // Start of a related supplement or medication, by date only.
+        regimens.mapNotNull { r -> r.start?.takeIf { !it.isBefore(first) && !it.isAfter(last) }?.let { it to r.name } }.forEach { (d, name) ->
+            val x = w * ChronoUnit.DAYS.between(first, d).toFloat() / span
+            drawLine(grid, Offset(x, -20f), Offset(x, h), 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f)))
+            val t = measurer.measure(name.take(14), labelStyle)
+            drawText(t, topLeft = Offset((x + 6f).coerceAtMost(w - t.size.width), -24f - t.size.height / 2f))
+        }
+        var lastValueRight = -100f; var lastValueAbove = true; var lastDateRight = -100f
         pos.forEach { (o, p) ->
             drawCircle(color, 9f, o); drawCircle(color.copy(alpha = 0.25f), 16f, o, style = Stroke(2f))
             val label = measurer.measure(p.displayValue!!.setScale(sc, RoundingMode.HALF_UP).toPlainString(), labelStyle)
             val lx = (o.x - label.size.width / 2f).coerceIn(0f, w - label.size.width)
-            val ly = if (o.y - 22f - label.size.height < 0) o.y + 18f else o.y - 18f - label.size.height
-            drawText(label, topLeft = Offset(lx, ly))
+            // Alternate above and below when two labels would touch.
+            val clash = lx < lastValueRight + 4f
+            val above = if (clash) !lastValueAbove else o.y - 22f - label.size.height >= 0
+            val ly = if (above) o.y - 18f - label.size.height else o.y + 18f
+            drawText(label, topLeft = Offset(lx, ly.coerceIn(0f, h - label.size.height)))
+            lastValueRight = lx + label.size.width; lastValueAbove = above
             val d = measurer.measure(p.source.drawDate.toString().substring(0, 7), labelStyle)
-            drawText(d, topLeft = Offset((o.x - d.size.width / 2f).coerceIn(0f, w - d.size.width), h + 6f))
+            val dx = (o.x - d.size.width / 2f).coerceIn(0f, w - d.size.width)
+            if (dx > lastDateRight + 6f) { drawText(d, topLeft = Offset(dx, h + 6f)); lastDateRight = dx + d.size.width }
         }
     }
 }

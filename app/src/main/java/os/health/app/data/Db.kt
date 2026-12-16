@@ -207,6 +207,24 @@ data class ObservationEntity(
     val schemaVersion: Int = SCHEMA_VERSION,
 )
 
+/** The user's own note about a marker (e.g. "taking 5 g creatine since 2023"). Keyed by analyte code or series key. */
+@kotlinx.serialization.Serializable
+@Entity(tableName = "marker_note")
+data class MarkerNoteEntity(
+    @PrimaryKey val markerKey: String,
+    val vaultId: String,
+    val text: String,
+    val updatedAt: Long,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@Dao
+interface NoteDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsert(n: MarkerNoteEntity)
+    @Query("SELECT * FROM marker_note") fun all(): List<MarkerNoteEntity>
+    @Query("DELETE FROM marker_note WHERE markerKey = :key") fun delete(key: String)
+}
+
 @Dao
 interface RegimenDao {
     @Insert fun insert(r: RegimenEntity)
@@ -280,8 +298,8 @@ interface CareDao {
 
 @Database(
     entities = [BatchEntity::class, SourceEntity::class, LabReportEntity::class, LabResultEntity::class,
-        TranscriptEntity::class, EventEntity::class, CareItemEntity::class, RegimenEntity::class, ObservationEntity::class],
-    version = 2,
+        TranscriptEntity::class, EventEntity::class, CareItemEntity::class, RegimenEntity::class, ObservationEntity::class, MarkerNoteEntity::class],
+    version = 3,
     exportSchema = false,
 )
 abstract class HealthDb : RoomDatabase() {
@@ -290,6 +308,7 @@ abstract class HealthDb : RoomDatabase() {
     abstract fun care(): CareDao
     abstract fun regimens(): RegimenDao
     abstract fun observations(): ObservationDao
+    abstract fun notes(): NoteDao
 
     @Transaction
     open fun inTx(block: () -> Unit) = block()

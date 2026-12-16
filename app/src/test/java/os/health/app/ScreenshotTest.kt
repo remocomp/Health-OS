@@ -65,13 +65,14 @@ class ScreenshotTest {
         shot("03_home_active_he") { HomeScreen("החשבון שלי", HomeRules.order(cards), total, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
     }
 
-    @Test fun labsHe() { val (r, _) = repo(); shot("04_labs_he") { LabsList(r.analyses(), true, r.reviewQueue().size, {}, {}, {}, {}) } }
-    @Test fun labsEn() { val (r, _) = repo(); shot("05_labs_en", he = false) { LabsList(r.analyses(), false, r.reviewQueue().size, {}, {}, {}, {}) } }
+    @Test fun labsHe() { val (r, _) = repo(); shot("04_labs_he") { LabsOverview(r.insights(), true, r.reviewQueue().size, {}, {}, {}, {}, {}) } }
+    @Test fun labsEn() { val (r, _) = repo(); shot("05_labs_en", he = false) { LabsOverview(r.insights(), false, r.reviewQueue().size, {}, {}, {}, {}, {}) } }
 
     @Test fun seriesHe() {
         val (r, _) = repo()
-        val ldl = r.analyses().single { it.series.analyte?.code == "LDL" }
-        shot("06_series_ldl_he") { SeriesDetail(ldl, true, {}, {}) }
+        r.saveNote("LDL", "בדיקה סינתטית")
+        val ldl = r.insights().markers.single { it.analysis.series.analyte?.code == "LDL" }
+        shot("06_series_ldl_he") { SeriesDetail(ldl.analysis, true, {}, {}, insight = ldl) }
     }
 
     @Test fun reviewHe() {
