@@ -351,6 +351,34 @@ private fun Screen(
             }
             if (data != null) SleepFitnessScreen(data, he, m.syncing, onConnect = onConnectHealth, onSync = { m.syncWearables() }, onBack = { m.back() })
         }
+        Route.Advisor -> {
+            val data = load(route, null as AdvisorHomeData?) {
+                AdvisorHomeData(m.activeProvider(), repo.setting("advisor.consent") == "1", repo.advisorReports(), repo.experiments())
+            }
+            AdvisorHome(data, he, m.advisorBusy, onReview = { m.runReview() }, onAsk = { m.stack += Route.AdvisorAsk },
+                onSetup = { m.stack += Route.AdvisorSetup }, onPreview = { m.stack += Route.AdvisorPreview },
+                onOpen = { m.stack += Route.AdvisorReport(it) }, onEndExperiment = { id, s -> m.endExperiment(id, s) }, onBack = { m.back() })
+        }
+        Route.AdvisorSetup -> {
+            val prof = load(route, null as os.health.core.advisor.AdvisorProfile?) { repo.advisorProfile() }
+            if (prof != null) AdvisorSetupScreen(m.activeProvider() ?: m.providers.list().firstOrNull(), prof, he, onTest = { c, done -> m.testProvider(c, done) },
+                onSave = { c, p -> m.saveAdvisor(c, p) }, onBack = { m.back() })
+        }
+        Route.AdvisorPreview -> {
+            val ctx = load(route, null as String?) { repo.advisorContext() }
+            AdvisorPreviewScreen(ctx, he, onConfirm = { m.consentAndReview() }, onBack = { m.back() })
+        }
+        Route.AdvisorAsk -> {
+            val consented = load(route, false) { repo.setting("advisor.consent") == "1" }
+            AdvisorAskScreen(he, m.advisorBusy != null, consented, onSend = { m.askAdvisor(it) }, onPreview = { m.stack += Route.AdvisorPreview }, onBack = { m.back() })
+        }
+        is Route.AdvisorReport -> {
+            val data = load(route, null as Pair<os.health.app.data.AdvisorReportEntity?, Set<String>>?) {
+                repo.advisorReport(route.id) to repo.experiments().map { it.e.title }.toSet()
+            }
+            val r = data?.first
+            if (r != null) AdvisorReportScreen(r, he, data.second, onStart = { m.startExperiment(it) }, onDelete = { m.deleteAdvisorReport(r.id) }, onBack = { m.back() })
+        }
         Route.Settings -> {
             val ctx = LocalContext.current
             val store = remember { ProviderStore(ctx) }

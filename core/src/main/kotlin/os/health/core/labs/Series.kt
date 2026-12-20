@@ -155,3 +155,8 @@ object SeriesAnalyzer {
     private fun same(a: String?, b: String?) =
         (a?.let { Analytes.normalizeName(it) } ?: "") == (b?.let { Analytes.normalizeName(it) } ?: "")
 }
+
+/** Decimal places worth showing for a series: those of its original, unconverted values (max 2). */
+fun displayScale(points: List<SeriesPoint>): Int =
+    points.filter { !it.converted && it.source.value.number != null }.maxOfOrNull { maxOf(0, it.source.value.number!!.stripTrailingZeros().scale()) }
+        ?.coerceAtMost(2) ?: 1

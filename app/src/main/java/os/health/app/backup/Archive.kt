@@ -37,6 +37,9 @@ data class Snapshot(
     val regimens: List<os.health.app.data.RegimenEntity> = emptyList(),
     val observations: List<os.health.app.data.ObservationEntity> = emptyList(),
     val notes: List<os.health.app.data.MarkerNoteEntity> = emptyList(),
+    val advisorReports: List<os.health.app.data.AdvisorReportEntity> = emptyList(),
+    val experiments: List<os.health.app.data.ExperimentEntity> = emptyList(),
+    val settings: List<os.health.app.data.SettingEntity> = emptyList(),
 )
 
 @Serializable
@@ -53,7 +56,7 @@ object Archive {
     fun export(ctx: Context, vault: Vault, uri: Uri): Int {
         val db = vault.db
         val snap = Snapshot(db.labs().allBatches(), db.labs().allSources(), db.labs().allReports(), db.labs().allResults(),
-            db.events().allTranscripts(), db.events().allEvents(), db.care().all(), db.regimens().all(), db.observations().all(), db.notes().all())
+            db.events().allTranscripts(), db.events().allEvents(), db.care().all(), db.regimens().all(), db.observations().all(), db.notes().all(), db.advisor().reports(), db.advisor().experiments(), db.advisor().settings())
         val data = VaultCrypto.seal(vault.aead, vault.id, "archive-data", json.encodeToString(Snapshot.serializer(), snap).toByteArray())
         val blobIds = snap.sources.mapNotNull { it.blobId }
         val blobs = blobIds.associateWith { VaultCrypto.sha256Hex(vault.rawBlob(it)) }
@@ -126,6 +129,9 @@ object Archive {
                 snap.regimens.forEach(vault.db.regimens()::insert)
                 snap.observations.forEach(vault.db.observations()::upsert)
                 snap.notes.forEach(vault.db.notes()::upsert)
+                snap.advisorReports.forEach(vault.db.advisor()::upsertReport)
+                snap.experiments.forEach(vault.db.advisor()::upsertExperiment)
+                snap.settings.forEach(vault.db.advisor()::putSetting)
             }
             integrity.blobs.keys.forEach { vault.putRawBlob(it, files.getValue("blobs/$it")) }
         } catch (e: Exception) {

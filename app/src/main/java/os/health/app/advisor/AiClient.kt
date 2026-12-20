@@ -1,0 +1,121 @@
+package os.health.app.advisor
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import os.health.app.vault.ProviderConfig
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Minimal clients for the AI providers the user can connect with their own key. Plain HTTPS, no SDKs.
+ * The key is sent only to the provider's own host, in a header.
+ */
+class AiClient(private val cfg: ProviderConfig, private val timeoutMs: Int = 180_000) {
+    companion object {
+        val PROVIDERS = listOf("gemini", "anthropic", "openai")
+        fun defaultBase(provider: String) = when (provider) {
+            "gemini" -> "https://generativelanguage.googleapis.com/v1beta"
+            "anthropic" -> "https://api.anthropic.com/v1"
+            else -> "https://api.openai.com/v1"
+        }
+        private val json = Json { ignoreUnknownKeys = true }
+    }
+
+    class AiException(message: String) : IOException(message)
+
+    private fun base() = cfg.baseUrl.ifBlank { defaultBase(cfg.name) }.trimEnd('/')
+
+    private fun headers(): Map<String, String> = when (cfg.name) {
+        "gemini" -> mapOf("x-goog-api-key" to cfg.apiKey)
+        "anthropic" -> mapOf("x-api-key" to cfg.apiKey, "anthropic-version" to "2023-06-01")
+        else -> mapOf("Authorization" to "Bearer ${cfg.apiKey}")
+    }
+
+    private fun http(method: String, url: String, body: String?): JsonObject {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = method
+            c.connectTimeout = 20_000; c.readTimeout = timeoutMs
+            headers().forEach { (k, v) -> c.setRequestProperty(k, v) }
+            c.setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                c.outputStream.use { it.write(body.toByteArray()) }
+            }
+            val code = c.responseCode
+            val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val obj = try { json.parseToJsonElement(text).jsonObject } catch (e: Exception) { null }
+            if (code !in 200..299) {
+                val msg = obj?.get("error")?.let { e -> (e as? JsonObject)?.get("message")?.jsonPrimitive?.content ?: e.toString() } ?: text.take(300)
+                throw AiException("HTTP $code: $msg")
+            }
+            return obj ?: throw AiException("The provider returned something that is not JSON")
+        } finally { c.disconnect() }
+    }
+
+    /** Model names the key can use for text generation. */
+    fun listModels(): List<String> = when (cfg.name) {
+        "gemini" -> http("GET", "${base()}/models?pageSize=200", null)["models"]?.jsonArray.orEmpty().mapNotNull { m ->
+            val o = m.jsonObject
+            val methods = o["supportedGenerationMethods"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+            o["name"]?.jsonPrimitive?.content?.takeIf { "generateContent" in methods }
+        }
+        else -> http("GET", "${base()}/models", null)["data"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.content }
+    }
+
+    /** One request, one reply. [jsonOut] asks the provider for a JSON-only reply where it supports that. */
+    fun complete(system: String, user: String, jsonOut: Boolean): String = when (cfg.name) {
+        "gemini" -> {
+            val model = cfg.model.let { if (it.startsWith("models/")) it else "models/$it" }
+            val body = buildJsonObject {
+                putJsonObject("systemInstruction") { putJsonArray("parts") { add(buildJsonObject { put("text", system) }) } }
+                putJsonArray("contents") { add(buildJsonObject { put("role", "user"); putJsonArray("parts") { add(buildJsonObject { put("text", user) }) } }) }
+                putJsonObject("generationConfig") {
+                    put("temperature", 0.3)
+                    put("maxOutputTokens", 16384)
+                    if (jsonOut) put("responseMimeType", "application/json")
+                }
+            }
+            val r = http("POST", "${base()}/$model:generateContent", body.toString())
+            val cand = r["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+                ?: throw AiException("No answer" + (r["promptFeedback"]?.let { " ($it)" } ?: ""))
+            cand["content"]?.jsonObject?.get("parts")?.jsonArray.orEmpty()
+                .filter { (it.jsonObject["thought"]?.jsonPrimitive?.content) != "true" }
+                .mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.content }.joinToString("")
+                .ifBlank { throw AiException("Empty answer (${cand["finishReason"]?.jsonPrimitive?.content ?: "unknown reason"})") }
+        }
+        "anthropic" -> {
+            val body = buildJsonObject {
+                put("model", cfg.model); put("max_tokens", 8000); put("system", system); put("temperature", 0.3)
+                putJsonArray("messages") { add(buildJsonObject { put("role", "user"); put("content", user) }) }
+            }
+            http("POST", "${base()}/messages", body.toString())["content"]?.jsonArray.orEmpty()
+                .mapNotNull { (it as? JsonObject)?.get("text")?.jsonPrimitive?.content }.joinToString("")
+                .ifBlank { throw AiException("Empty answer") }
+        }
+        else -> {
+            val body = buildJsonObject {
+                put("model", cfg.model); put("temperature", 0.3)
+                putJsonArray("messages") {
+                    add(buildJsonObject { put("role", "system"); put("content", system) })
+                    add(buildJsonObject { put("role", "user"); put("content", user) })
+                }
+                if (jsonOut) putJsonObject("response_format") { put("type", "json_object") }
+            }
+            http("POST", "${base()}/chat/completions", body.toString())["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                ?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.content
+                ?.ifBlank { null } ?: throw AiException("Empty answer")
+        }
+    }
+}
+

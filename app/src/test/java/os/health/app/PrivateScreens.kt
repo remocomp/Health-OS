@@ -48,6 +48,7 @@ class PrivateScreens {
         repo.saveNote("CREA", "5 g creatine daily")
         val report = repo.insights()
         File(dir, "summary.txt").writeText(buildVisitSummary(repo, true))
+        File(dir, "context.txt").writeText(repo.advisorContext())
         var which by androidx.compose.runtime.mutableStateOf(0)
         compose.setContent {
             HealthTheme(true) {

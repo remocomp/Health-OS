@@ -218,6 +218,65 @@ data class MarkerNoteEntity(
     val schemaVersion: Int = SCHEMA_VERSION,
 )
 
+/** A saved advisor reply: a full review (JSON) or an answer to a question (text). */
+@kotlinx.serialization.Serializable
+@Entity(tableName = "advisor_report")
+data class AdvisorReportEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val kind: String,              // REVIEW, ASK
+    val createdAt: Long,
+    val provider: String,
+    val model: String,
+    val question: String?,
+    val body: String,
+    val contextChars: Int,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+/** One change the person is testing, with the marker that will show whether it worked. */
+@kotlinx.serialization.Serializable
+@Entity(tableName = "experiment")
+data class ExperimentEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val title: String,
+    val change: String,
+    val markerKey: String?,
+    val startDate: String,
+    val retestDate: String?,
+    val baseline: String?,
+    val status: String,            // ACTIVE, DONE, STOPPED
+    val resultNote: String?,
+    val createdAt: Long,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+/** Small per-vault settings, e.g. the advisor profile. Never secrets (keys live in ProviderStore). */
+@kotlinx.serialization.Serializable
+@Entity(tableName = "setting")
+data class SettingEntity(
+    @PrimaryKey val key: String,
+    val vaultId: String,
+    val value: String,
+    val updatedAt: Long,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@Dao
+interface AdvisorDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertReport(r: AdvisorReportEntity)
+    @Query("SELECT * FROM advisor_report ORDER BY createdAt DESC") fun reports(): List<AdvisorReportEntity>
+    @Query("SELECT * FROM advisor_report WHERE id = :id") fun report(id: String): AdvisorReportEntity?
+    @Query("DELETE FROM advisor_report WHERE id = :id") fun deleteReport(id: String)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertExperiment(e: ExperimentEntity)
+    @Query("SELECT * FROM experiment ORDER BY createdAt DESC") fun experiments(): List<ExperimentEntity>
+    @Query("SELECT * FROM experiment WHERE id = :id") fun experiment(id: String): ExperimentEntity?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun putSetting(s: SettingEntity)
+    @Query("SELECT * FROM setting WHERE `key` = :key") fun setting(key: String): SettingEntity?
+    @Query("SELECT * FROM setting") fun settings(): List<SettingEntity>
+}
+
 @Dao
 interface NoteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsert(n: MarkerNoteEntity)
@@ -298,8 +357,8 @@ interface CareDao {
 
 @Database(
     entities = [BatchEntity::class, SourceEntity::class, LabReportEntity::class, LabResultEntity::class,
-        TranscriptEntity::class, EventEntity::class, CareItemEntity::class, RegimenEntity::class, ObservationEntity::class, MarkerNoteEntity::class],
-    version = 3,
+        TranscriptEntity::class, EventEntity::class, CareItemEntity::class, RegimenEntity::class, ObservationEntity::class, MarkerNoteEntity::class, AdvisorReportEntity::class, ExperimentEntity::class, SettingEntity::class],
+    version = 4,
     exportSchema = false,
 )
 abstract class HealthDb : RoomDatabase() {
@@ -309,6 +368,7 @@ abstract class HealthDb : RoomDatabase() {
     abstract fun regimens(): RegimenDao
     abstract fun observations(): ObservationDao
     abstract fun notes(): NoteDao
+    abstract fun advisor(): AdvisorDao
 
     @Transaction
     open fun inTx(block: () -> Unit) = block()

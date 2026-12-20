@@ -75,6 +75,25 @@ class ScreenshotTest {
         shot("06_series_ldl_he") { SeriesDetail(ldl.analysis, true, {}, {}, insight = ldl) }
     }
 
+    @Test fun advisorReportHe() {
+        val reply = os.health.core.advisor.AdvisorReply(
+            summary = "סיכום סינתטי: התמונה הכללית יציבה, שני דברים דורשים מעקב.",
+            findings = listOf(os.health.core.advisor.AdvisorReply.Finding("LDL עולה", "עלה בשלוש בדיקות.", "2025-03 95 → 2026-02 118 mg/dL", "strong", "high", "לבדוק ApoB בבדיקה הבאה.")),
+            supplements = listOf(os.health.core.advisor.AdvisorReply.SupplementVerdict("Vitamin D3", "keep", "הרמה תקינה.", "להמשיך במינון הנוכחי."),
+                os.health.core.advisor.AdvisorReply.SupplementVerdict("Iron", "stop", "פריטין גבוה.", "להפסיק ולבדוק שוב בעוד 3 חודשים.")),
+            experiments = listOf(os.health.core.advisor.AdvisorReply.SuggestedExperiment("פחות שומן רווי", "להחליף חמאה בשמן זית", "LDL", 12, "LDL ו־ApoB")),
+            nextTests = listOf(os.health.core.advisor.AdvisorReply.NextTest("ApoB", "המדד המרכזי לסיכון לב")),
+            doctorQuestions = listOf("האם צריך לבדוק ApoB?"), caveats = "סינתטי בלבד.")
+        val r = os.health.app.data.AdvisorReportEntity("x", "v", "REVIEW", 1_797_000_000_000L, "gemini", "models/gemini-3-flash", null,
+            os.health.core.advisor.AdvisorReplies.encode(reply), 1000)
+        shot("20_advisor_report_he") { AdvisorReportScreen(r, true, emptySet(), {}, {}, {}) }
+    }
+    @Test fun advisorHomeHe() {
+        val cfg = os.health.app.vault.ProviderConfig("gemini", "", "models/gemini-3-flash", "k", enabled = true)
+        shot("21_advisor_home_he") { AdvisorHome(AdvisorHomeData(cfg, true, emptyList(), emptyList()), true, null, {}, {}, {}, {}, {}, { _, _ -> }, {}) }
+    }
+    @Test fun advisorSetupHe() = shot("22_advisor_setup_he") { AdvisorSetupScreen(null, os.health.core.advisor.AdvisorProfile(), true, { _, _ -> }, { _, _ -> }, {}) }
+
     @Test fun reviewHe() {
         val (r, _) = repo()
         val item = reviewItems(r).single()

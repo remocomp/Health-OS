@@ -49,6 +49,11 @@ sealed interface Route {
     data object Supplements : Route
     data class RegimenEdit(val id: String?) : Route
     data object SleepFitness : Route
+    data object Advisor : Route
+    data object AdvisorSetup : Route
+    data object AdvisorPreview : Route
+    data object AdvisorAsk : Route
+    data class AdvisorReport(val id: String) : Route
 }
 
 sealed interface VaultState {
@@ -113,6 +118,56 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun deleteRegimen(id: String) = io { repo!!.deleteRegimen(id); withContext(Dispatchers.Main) { back() } }
     fun applyRegimenChange(eventId: String) = io { repo!!.applyRegimenChange(eventId) }
     fun saveNote(key: String, text: String) = io { repo!!.saveNote(key, text) }
+
+    // ---------- advisor ----------
+
+    val providers = os.health.app.vault.ProviderStore(app)
+    fun activeProvider(): os.health.app.vault.ProviderConfig? = providers.list().let { l -> l.firstOrNull { it.enabled && it.model.isNotBlank() } }
+    /** "review" or "ask" while a request is out. */
+    var advisorBusy by MainState<String?>(null)
+
+    fun saveAdvisor(cfg: os.health.app.vault.ProviderConfig, profile: os.health.core.advisor.AdvisorProfile) = io {
+        providers.save(listOf(cfg.copy(enabled = true)))
+        repo!!.saveAdvisorProfile(profile)
+        withContext(Dispatchers.Main) { back() }
+    }
+
+    fun testProvider(cfg: os.health.app.vault.ProviderConfig, done: (List<String>?, String?) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val res = try { os.health.app.advisor.AiClient(cfg, 30_000).listModels().sorted() to null } catch (e: Exception) { null to (e.message ?: e.javaClass.simpleName) }
+        withContext(Dispatchers.Main) { done(res.first, res.second) }
+    }
+
+    fun consentAndReview() = io { repo!!.putSetting("advisor.consent", "1"); withContext(Dispatchers.Main) { back() }; runReview() }
+
+    private fun advisorRequest(kind: String, question: String?) = viewModelScope.launch(Dispatchers.IO) {
+        val r = repo ?: return@launch
+        val cfg = activeProvider() ?: run { message = if (hebrew) "צריך קודם לחבר AI" else "Connect an AI first"; return@launch }
+        advisorBusy = kind
+        try {
+            val ctx = r.advisorContext()
+            val id = if (kind == "review") {
+                val text = os.health.app.advisor.AiClient(cfg).complete(os.health.core.advisor.AdvisorPrompt.review(hebrew), ctx, true)
+                val reply = os.health.core.advisor.AdvisorReplies.parse(text)
+                    ?: throw java.io.IOException(if (hebrew) "התשובה לא הגיעה במבנה הנכון. נסה שוב." else "The reply was not in the expected format. Try again.")
+                r.saveAdvisorReport("REVIEW", cfg.name, cfg.model, null, os.health.core.advisor.AdvisorReplies.encode(reply), ctx.length)
+            } else {
+                val text = os.health.app.advisor.AiClient(cfg).complete(os.health.core.advisor.AdvisorPrompt.ask(hebrew), ctx + "\n\n# QUESTION\n" + question, false)
+                r.saveAdvisorReport("ASK", cfg.name, cfg.model, question, text.trim(), ctx.length)
+            }
+            withContext(Dispatchers.Main) {
+                if (route == Route.AdvisorAsk) stack.removeAt(stack.lastIndex)
+                stack += Route.AdvisorReport(id)
+            }
+        } catch (e: Exception) {
+            message = (if (hebrew) "היועץ לא ענה: " else "The advisor did not answer: ") + (e.message ?: e.javaClass.simpleName)
+        } finally { advisorBusy = null; bumpVersion() }
+    }
+
+    fun runReview() = advisorRequest("review", null)
+    fun askAdvisor(q: String) = advisorRequest("ask", q)
+    fun startExperiment(e: os.health.core.advisor.AdvisorReply.SuggestedExperiment) = io { repo!!.startExperiment(e.title, e.change, e.marker, e.weeks, hebrew) }
+    fun endExperiment(id: String, statusAndNote: String) = io { repo!!.endExperiment(id, statusAndNote.substringBefore('|'), statusAndNote.substringAfter('|', "")) }
+    fun deleteAdvisorReport(id: String) = io { repo!!.deleteAdvisorReport(id); withContext(Dispatchers.Main) { back() } }
     fun dismissRegimenChange(eventId: String) = io { repo!!.dismissRegimenChange(eventId) }
     var modelProgress by MainState<Float?>(null)
     private val stats = app.getSharedPreferences("speech_stats", android.content.Context.MODE_PRIVATE) // numbers only

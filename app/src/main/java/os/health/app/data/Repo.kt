@@ -85,6 +85,88 @@ class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMi
     fun series(): List<LabSeries> = SeriesBuilder.build(verifiedPoints())
     fun analyses(): List<SeriesAnalysis> = series().map { SeriesAnalyzer.analyze(it) }
 
+    // ---------------- advisor ----------------
+
+    fun setting(key: String): String? = db.advisor().setting(key)?.value
+    fun putSetting(key: String, value: String) = db.advisor().putSetting(os.health.app.data.SettingEntity(key, vault.id, value, now()))
+
+    fun advisorProfile(): os.health.core.advisor.AdvisorProfile = setting("advisor.profile")?.let {
+        try { json.decodeFromString(os.health.core.advisor.AdvisorProfile.serializer(), it) } catch (e: Exception) { null }
+    } ?: os.health.core.advisor.AdvisorProfile()
+
+    fun saveAdvisorProfile(p: os.health.core.advisor.AdvisorProfile) = putSetting("advisor.profile", json.encodeToString(os.health.core.advisor.AdvisorProfile.serializer(), p))
+
+    fun advisorReports() = db.advisor().reports()
+    fun advisorReport(id: String) = db.advisor().report(id)
+    fun latestReview() = advisorReports().firstOrNull { it.kind == "REVIEW" }
+
+    fun saveAdvisorReport(kind: String, provider: String, model: String, question: String?, body: String, contextChars: Int): String {
+        val id = java.util.UUID.randomUUID().toString()
+        db.advisor().upsertReport(os.health.app.data.AdvisorReportEntity(id, vault.id, kind, now(), provider, model, question, body, contextChars))
+        return id
+    }
+
+    fun deleteAdvisorReport(id: String) = db.advisor().deleteReport(id)
+
+    data class ExperimentView(val e: os.health.app.data.ExperimentEntity, val markerName: String?, val latest: String?, val latestDate: LocalDate?)
+
+    fun experiments(report: os.health.core.insights.InsightReport = insights()): List<ExperimentView> = db.advisor().experiments().map { e ->
+        val m = e.markerKey?.let { k -> report.markers.filter { it.noteKey == k }.maxByOrNull { it.latest.source.drawDate ?: LocalDate.MIN } }
+        val start = LocalDate.parse(e.startDate)
+        val after = m?.analysis?.series?.points?.filter { p -> p.source.drawDate?.isAfter(start) == true }?.lastOrNull()
+        ExperimentView(e, m?.analysis?.series?.displayName, after?.let { valueLine(it, m.analysis.series.displayUnit) }, after?.source?.drawDate)
+    }
+
+    private fun valueLine(p: os.health.core.labs.SeriesPoint, unit: String?): String {
+        val n = p.displayValue?.stripTrailingZeros()?.toPlainString() ?: return p.source.value.text
+        return listOfNotNull((p.source.value.qualifier?.symbol?.takeIf { it != "=" } ?: "") + n, unit).joinToString(" ")
+    }
+
+    /** Starts an experiment from a suggestion: records the starting value and a care reminder for the retest. */
+    fun startExperiment(title: String, change: String, marker: String?, weeks: Int, hebrew: Boolean): String {
+        val report = insights()
+        val code = marker?.trim()?.takeIf { it.isNotEmpty() }?.let { mk ->
+            os.health.core.labs.Analytes.all.firstOrNull { it.code.equals(mk, true) }?.code ?: os.health.core.labs.Analytes.match(mk)?.code
+        }
+        val m = code?.let { c -> report.markers.filter { it.noteKey == c }.maxByOrNull { it.latest.source.drawDate ?: LocalDate.MIN } }
+        val today = LocalDate.now(zone)
+        val retest = today.plusWeeks(weeks.coerceIn(2, 52).toLong())
+        val baseline = m?.let { valueLine(it.latest, it.analysis.series.displayUnit) + (it.latest.source.drawDate?.let { d -> " ($d)" } ?: "") }
+        val id = java.util.UUID.randomUUID().toString()
+        db.advisor().upsertExperiment(os.health.app.data.ExperimentEntity(id, vault.id, title, change, code ?: marker, today.toString(), retest.toString(),
+            baseline, "ACTIVE", null, now()))
+        addCareItem((if (hebrew) "בדיקה חוזרת לניסוי: " else "Experiment retest: ") + title, retest, CareOrigin.USER_SCHEDULE,
+            code?.let { setOf(it) } ?: emptySet())
+        return id
+    }
+
+    fun endExperiment(id: String, status: String, note: String?) {
+        val e = db.advisor().experiment(id) ?: return
+        db.advisor().upsertExperiment(e.copy(status = status, resultNote = note?.takeIf { it.isNotBlank() }))
+    }
+
+    /** Everything the advisor sees, as plain text. Numbers and dates only; no name or identity numbers. */
+    fun advisorContext(): String {
+        val today = LocalDate.now(zone)
+        val report = insights()
+        val regs = regimens().filter { it.status == "ACTIVE" || it.status == "STOPPED" }.map {
+            os.health.core.advisor.AdvisorRegimen(it.name, it.kind, it.amount, it.unit, it.schedule, it.startDate, it.stopDate, it.purpose, it.status == "ACTIVE")
+        }
+        val days = os.health.app.wearable.WearableSummary.daily(db.observations().since(
+            today.minusDays(95).atStartOfDay(zone).toInstant().toEpochMilli()), today, 90).map {
+            os.health.core.advisor.WearableDay(it.date, it.sleepMin, it.restingHr, it.hrvMs, it.steps, it.workoutsMin, it.spo2, it.respRate)
+        }
+        val reports = timeline().filter { it.resultId == null }.map { os.health.core.advisor.UserReport(it.at?.toLocalDate(), it.kind, listOf(it.title, it.detail).filter { s -> s.isNotBlank() }.distinct().joinToString(": ")) }
+        val exps = experiments(report).map { v ->
+            os.health.core.advisor.AdvisorExperiment(v.e.title, v.e.change, v.markerName ?: v.e.markerKey, LocalDate.parse(v.e.startDate),
+                v.e.retestDate?.let(LocalDate::parse), v.e.baseline, v.latest, v.e.status)
+        }
+        val prev = latestReview()
+        val prevSummary = prev?.let { os.health.core.advisor.AdvisorReplies.parse(it.body)?.summary }
+        val prevDate = prev?.let { java.time.Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() }
+        return os.health.core.advisor.AdvisorContext.build(os.health.core.advisor.AdvisorInput(advisorProfile(), report, regs, days, reports, exps, prevSummary, prevDate, today))
+    }
+
     // ---------------- insights ----------------
 
     fun notes(): Map<String, String> = db.notes().all().associate { it.markerKey to it.text }

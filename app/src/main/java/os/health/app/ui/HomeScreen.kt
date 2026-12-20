@@ -96,6 +96,10 @@ fun HomeScreen(
                 }
             }
         }
+        androidx.compose.material3.FilledTonalButton(onClick = { onShortcut(Route.Advisor) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp)) {
+            Text(tr("Advisor: review and questions", "יועץ: סקירה ושאלות"))
+        }
         if (cards.isNotEmpty()) {
             Gap(8)
             cards.forEach { c -> HomeCardView(c, onCard, onSnooze) }

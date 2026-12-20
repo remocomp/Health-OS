@@ -58,10 +58,7 @@ fun HealthHub(sections: List<HubSection>, onOpen: (Route) -> Unit, onUpload: () 
     }
 }
 
-/** Decimal places worth showing for a series: those of its original, unconverted values (max 2). */
-fun displayScale(points: List<SeriesPoint>): Int =
-    points.filter { !it.converted && it.source.value.number != null }.maxOfOrNull { maxOf(0, it.source.value.number!!.stripTrailingZeros().scale()) }
-        ?.coerceAtMost(2) ?: 1
+fun displayScale(points: List<SeriesPoint>): Int = os.health.core.labs.displayScale(points)
 
 fun valueText(p: SeriesPoint, unit: String?, scale: Int? = null): String {
     val v = p.source.value

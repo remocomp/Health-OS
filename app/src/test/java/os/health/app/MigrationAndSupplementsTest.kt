@@ -38,6 +38,9 @@ class MigrationAndSupplementsTest {
         assertEquals(0, room.notes().all().size)
         room.notes().upsert(os.health.app.data.MarkerNoteEntity("CREA", "v", "5 g creatine", 1L))
         assertEquals("5 g creatine", room.notes().all().single().text)
+        assertEquals(0, room.advisor().reports().size)
+        room.advisor().putSetting(os.health.app.data.SettingEntity("advisor.consent", "v", "1", 1L))
+        assertEquals("1", room.advisor().setting("advisor.consent")?.value)
         room.close()
     }
 
@@ -71,5 +74,25 @@ class MigrationAndSupplementsTest {
         repo.saveNote("CREA", " ")
         assertTrue(repo.notes().isEmpty())
         assertTrue(repo.insights().markers.isEmpty())
+    }
+
+    @Test fun advisorContextAndExperiments() {
+        val repo = Repo(Vault.forTest(ctx, File(ctx.cacheDir, "a" + System.nanoTime())))
+        val imp = os.health.app.importer.LabImporter(repo.vault)
+        val st = imp.stageZip(javaClass.getResourceAsStream("/synthetic/HealthOS_Import_synthetic.zip")!!) as os.health.app.importer.StageResult.Staged
+        imp.commit(st.batchId)
+        repo.saveAdvisorProfile(os.health.core.advisor.AdvisorProfile(birthYear = 1990, training = "weights"))
+        val c = repo.advisorContext()
+        assertTrue(c, c.contains("age about"))
+        assertTrue(c, c.contains("LDL cholesterol [LDL]"))
+        assertTrue(c, c.contains("No watch data in the last 90 days."))
+        val id = repo.startExperiment("Less saturated fat", "cut butter", "LDL", 12, false)
+        val e = repo.experiments().single()
+        assertEquals(id, e.e.id); assertEquals("LDL", e.e.markerKey); assertTrue(e.e.baseline, e.e.baseline!!.startsWith("118"))
+        assertTrue(repo.db.care().all().any { it.title.contains("Less saturated fat") })
+        repo.endExperiment(id, "DONE", "worked")
+        assertEquals("DONE", repo.experiments().single().e.status)
+        val rid = repo.saveAdvisorReport("ASK", "gemini", "m", "q?", "answer", c.length)
+        assertEquals("answer", repo.advisorReport(rid)!!.body)
     }
 }
