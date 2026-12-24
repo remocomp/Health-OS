@@ -91,6 +91,8 @@ class AdvisorTest {
         val names = listOf("models/gemini-2.5-flash", "models/gemini-3-flash", "models/gemini-3-flash-preview", "models/gemini-3.1-flash-lite",
             "models/gemini-3-pro-image-preview", "models/text-embedding-004", "models/gemini-2.5-pro")
         assertEquals("models/gemini-3-flash", ModelPicker.pick("gemini", names))
+        assertEquals(listOf("models/gemini-3-flash", "models/gemini-2.5-flash", "models/gemini-3-flash-preview", "models/gemini-2.5-pro", "models/gemini-3.1-flash-lite"),
+            ModelPicker.ranked("gemini", names))
         assertEquals("claude-sonnet-5-5", ModelPicker.pick("anthropic", listOf("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-4-5")))
     }
 }

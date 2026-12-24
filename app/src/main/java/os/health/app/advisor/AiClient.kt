@@ -30,7 +30,10 @@ class AiClient(private val cfg: ProviderConfig, private val timeoutMs: Int = 180
         private val json = Json { ignoreUnknownKeys = true }
     }
 
-    class AiException(message: String) : IOException(message)
+    class AiException(message: String, val code: Int = 0) : IOException(message) {
+        /** Busy, rate limited or a passing server error: worth a retry or another model. */
+        val transient get() = code == 429 || code == 500 || code == 502 || code == 503 || code == 504 || code == 529
+    }
 
     private fun base() = cfg.baseUrl.ifBlank { defaultBase(cfg.name) }.trimEnd('/')
 
@@ -57,7 +60,7 @@ class AiClient(private val cfg: ProviderConfig, private val timeoutMs: Int = 180
             val obj = try { json.parseToJsonElement(text).jsonObject } catch (e: Exception) { null }
             if (code !in 200..299) {
                 val msg = obj?.get("error")?.let { e -> (e as? JsonObject)?.get("message")?.jsonPrimitive?.content ?: e.toString() } ?: text.take(300)
-                throw AiException("HTTP $code: $msg")
+                throw AiException("HTTP $code: $msg", code)
             }
             return obj ?: throw AiException("The provider returned something that is not JSON")
         } finally { c.disconnect() }
@@ -71,6 +74,35 @@ class AiClient(private val cfg: ProviderConfig, private val timeoutMs: Int = 180
             o["name"]?.jsonPrimitive?.content?.takeIf { "generateContent" in methods }
         }
         else -> http("GET", "${base()}/models", null)["data"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.content }
+    }
+
+    /**
+     * Like [complete], but rides out a busy model: two retries with a pause, then the next models in order of preference
+     * from the key's own list. Returns the reply and the model that gave it.
+     */
+    fun completeResilient(system: String, user: String, jsonOut: Boolean, onStatus: (String) -> Unit = {}): Pair<String, String> {
+        var last: Exception? = null
+        val tried = mutableListOf<String>()
+        fun attempt(model: String): String? {
+            val c = AiClient(cfg.copy(model = model), timeoutMs)
+            for (i in 0 until 3) {
+                try { return c.complete(system, user, jsonOut) } catch (e: AiException) {
+                    last = e
+                    if (!e.transient) throw e
+                    if (i < 2) { onStatus(model); Thread.sleep(if (i == 0) 3_000L else 8_000L) }
+                }
+            }
+            return null
+        }
+        tried += cfg.model
+        attempt(cfg.model)?.let { return it to cfg.model }
+        val others = try { os.health.core.advisor.ModelPicker.ranked(cfg.name, listModels()) } catch (e: Exception) { emptyList() }
+        for (m in others.filter { it != cfg.model }.take(3)) {
+            tried += m
+            onStatus(m)
+            attempt(m)?.let { return it to m }
+        }
+        throw AiException("All models were busy (${tried.joinToString { it.removePrefix("models/") }}). ${last?.message ?: ""}".trim(), 503)
     }
 
     /** One request, one reply. [jsonOut] asks the provider for a JSON-only reply where it supports that. */

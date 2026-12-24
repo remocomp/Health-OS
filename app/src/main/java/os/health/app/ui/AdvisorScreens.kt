@@ -67,6 +67,7 @@ fun AdvisorHome(
     onOpen: (String) -> Unit,
     onEndExperiment: (String, String) -> Unit,
     onBack: () -> Unit,
+    status: String? = null,
 ) {
     var ending by remember { mutableStateOf<Repo.ExperimentView?>(null) }
     LazyColumn(Modifier.fillMaxSize()) {
@@ -89,7 +90,7 @@ fun AdvisorHome(
             }
             if (busy != null) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
-                Note(tr("Analysing everything. This can take up to a minute or two.", "מנתח את כל הנתונים. זה יכול לקחת עד דקה או שתיים."))
+                Note(status ?: tr("Analysing everything. This can take up to a minute or two.", "מנתח את כל הנתונים. זה יכול לקחת עד דקה או שתיים."))
             }
         }
         val latest = data.reports.firstOrNull { it.kind == "REVIEW" }
@@ -360,7 +361,7 @@ fun AdvisorSetupScreen(
             status?.let { Note(it, warn = it.startsWith("נכשל") || it.startsWith("Failed")) }
             if (model.isNotBlank()) KeyValue(tr("Model", "מודל"), ltr(model.removePrefix("models/")))
         }
-        if (models.isNotEmpty()) items(models.take(30)) { m ->
+        if (models.isNotEmpty()) items(os.health.core.advisor.ModelPicker.ranked(provider, models).take(30)) { m ->
             TextButton(onClick = { model = m }, modifier = Modifier.padding(horizontal = 12.dp)) {
                 Text((if (m == model) "● " else "○ ") + m.removePrefix("models/"))
             }

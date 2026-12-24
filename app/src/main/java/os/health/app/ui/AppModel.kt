@@ -125,6 +125,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun activeProvider(): os.health.app.vault.ProviderConfig? = providers.list().let { l -> l.firstOrNull { it.enabled && it.model.isNotBlank() } }
     /** "review" or "ask" while a request is out. */
     var advisorBusy by MainState<String?>(null)
+    var advisorStatus by MainState<String?>(null)
 
     fun saveAdvisor(cfg: os.health.app.vault.ProviderConfig, profile: os.health.core.advisor.AdvisorProfile) = io {
         providers.save(listOf(cfg.copy(enabled = true)))
@@ -145,14 +146,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         advisorBusy = kind
         try {
             val ctx = r.advisorContext()
+            val status: (String) -> Unit = { m -> advisorStatus = if (hebrew) "המודל עמוס, מנסה שוב (${m.removePrefix("models/")})…" else "Model busy, trying again (${m.removePrefix("models/")})…" }
+            val client = os.health.app.advisor.AiClient(cfg)
             val id = if (kind == "review") {
-                val text = os.health.app.advisor.AiClient(cfg).complete(os.health.core.advisor.AdvisorPrompt.review(hebrew), ctx, true)
+                val (text, used) = client.completeResilient(os.health.core.advisor.AdvisorPrompt.review(hebrew), ctx, true, status)
                 val reply = os.health.core.advisor.AdvisorReplies.parse(text)
                     ?: throw java.io.IOException(if (hebrew) "התשובה לא הגיעה במבנה הנכון. נסה שוב." else "The reply was not in the expected format. Try again.")
-                r.saveAdvisorReport("REVIEW", cfg.name, cfg.model, null, os.health.core.advisor.AdvisorReplies.encode(reply), ctx.length)
+                r.saveAdvisorReport("REVIEW", cfg.name, used, null, os.health.core.advisor.AdvisorReplies.encode(reply), ctx.length)
             } else {
-                val text = os.health.app.advisor.AiClient(cfg).complete(os.health.core.advisor.AdvisorPrompt.ask(hebrew), ctx + "\n\n# QUESTION\n" + question, false)
-                r.saveAdvisorReport("ASK", cfg.name, cfg.model, question, text.trim(), ctx.length)
+                val (text, used) = client.completeResilient(os.health.core.advisor.AdvisorPrompt.ask(hebrew), ctx + "\n\n# QUESTION\n" + question, false, status)
+                r.saveAdvisorReport("ASK", cfg.name, used, question, text.trim(), ctx.length)
             }
             withContext(Dispatchers.Main) {
                 if (route == Route.AdvisorAsk) stack.removeAt(stack.lastIndex)
@@ -160,7 +163,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
         } catch (e: Exception) {
             message = (if (hebrew) "היועץ לא ענה: " else "The advisor did not answer: ") + (e.message ?: e.javaClass.simpleName)
-        } finally { advisorBusy = null; bumpVersion() }
+        } finally { advisorBusy = null; advisorStatus = null; bumpVersion() }
     }
 
     fun runReview() = advisorRequest("review", null)

@@ -249,6 +249,24 @@ object AdvisorReplies {
 object ModelPicker {
     private fun version(name: String): Double = Regex("""(\d+(?:\.\d+)?)""").find(name.substringAfterLast('/'))?.value?.toDoubleOrNull() ?: 0.0
 
+    /** All usable models, best first: for Gemini, stable Flash, then preview Flash, then Pro, then Flash-Lite. */
+    fun ranked(provider: String, names: List<String>): List<String> {
+        val bad = listOf("image", "tts", "audio", "embed", "vision", "live", "learnlm", "gemma", "aqa", "robotics", "computer", "veo", "imagen", "nano")
+        val usable = names.filter { n -> bad.none { n.lowercase().contains(it) } }
+        val preview = { n: String -> n.contains("preview") || n.contains("exp") }
+        val byVersion = compareByDescending<String> { version(it) }.thenBy { it.length }
+        return when (provider) {
+            "gemini" -> {
+                val flash = usable.filter { it.contains("flash") && !it.contains("lite") }
+                flash.filterNot(preview).sortedWith(byVersion) + flash.filter(preview).sortedWith(byVersion) +
+                    usable.filter { it.contains("pro") }.sortedWith(compareBy<String> { if (preview(it)) 1 else 0 }.then(byVersion)) +
+                    usable.filter { it.contains("flash") && it.contains("lite") }.sortedWith(compareBy<String> { if (preview(it)) 1 else 0 }.then(byVersion))
+            }
+            "anthropic" -> usable.filter { it.contains("sonnet") }.sortedWith(byVersion) + usable.filterNot { it.contains("sonnet") }.sortedWith(byVersion)
+            else -> usable
+        }.distinct()
+    }
+
     fun pick(provider: String, names: List<String>): String? {
         val bad = listOf("image", "tts", "audio", "embed", "vision", "live", "learnlm", "gemma", "aqa", "robotics", "computer", "veo", "imagen", "nano")
         val usable = names.filter { n -> bad.none { n.lowercase().contains(it) } }

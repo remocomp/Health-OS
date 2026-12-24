@@ -355,7 +355,7 @@ private fun Screen(
             val data = load(route, null as AdvisorHomeData?) {
                 AdvisorHomeData(m.activeProvider(), repo.setting("advisor.consent") == "1", repo.advisorReports(), repo.experiments())
             }
-            AdvisorHome(data, he, m.advisorBusy, onReview = { m.runReview() }, onAsk = { m.stack += Route.AdvisorAsk },
+            AdvisorHome(data, he, m.advisorBusy, status = m.advisorStatus, onReview = { m.runReview() }, onAsk = { m.stack += Route.AdvisorAsk },
                 onSetup = { m.stack += Route.AdvisorSetup }, onPreview = { m.stack += Route.AdvisorPreview },
                 onOpen = { m.stack += Route.AdvisorReport(it) }, onEndExperiment = { id, s -> m.endExperiment(id, s) }, onBack = { m.back() })
         }
