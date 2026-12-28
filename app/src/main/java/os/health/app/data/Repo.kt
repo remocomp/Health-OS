@@ -52,7 +52,8 @@ data class TimelineEntry(
     val hasTime: Boolean = false,
 )
 
-class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMillis) {
+class Repo(val vault: Vault, val now: () -> Long = System::currentTimeMillis) {
+    val training by lazy { TrainingRepo(this) }
     val db get() = vault.db
     val zone: ZoneId get() = ZoneId.of(vault.meta.zone)
     private val json = Json { ignoreUnknownKeys = true }
@@ -164,7 +165,8 @@ class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMi
         val prev = latestReview()
         val prevSummary = prev?.let { os.health.core.advisor.AdvisorReplies.parse(it.body)?.summary }
         val prevDate = prev?.let { java.time.Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() }
-        return os.health.core.advisor.AdvisorContext.build(os.health.core.advisor.AdvisorInput(advisorProfile(), report, regs, days, reports, exps, prevSummary, prevDate, today))
+        val base = os.health.core.advisor.AdvisorContext.build(os.health.core.advisor.AdvisorInput(advisorProfile(), report, regs, days, reports, exps, prevSummary, prevDate, today))
+        return training.advisorSection()?.let { base + "\n# GYM TRAINING\n" + it } ?: base
     }
 
     // ---------------- insights ----------------
@@ -420,6 +422,15 @@ class Repo(val vault: Vault, private val now: () -> Long = System::currentTimeMi
             val date = r.collectedOn?.let { if (r.datePrecision == "day") LocalDate.parse(it) else null }
             out += TimelineEntry(r.id, date?.atStartOfDay(zone), r.datePrecision != "day", "LAB_REPORT",
                 r.labName ?: "Lab report", "${r.labName ?: ""} · $rows ✓", r.sourceId)
+        }
+        for (p in db.training().programs()) {
+            val n = db.training().exercises(p.id).size
+            out += TimelineEntry("program:" + p.id, LocalDate.parse(p.startDate).atStartOfDay(zone), false, "TRAINING_PROGRAM",
+                "Training program", "A/B · $n · ${p.startDate} – ${p.endDate}", null)
+            p.reviewJson?.let { os.health.core.training.TrainingJson.endReview(it) }?.let { r ->
+                out += TimelineEntry("programreview:" + p.id, LocalDate.parse(p.endDate).atStartOfDay(zone), false, "TRAINING_REVIEW",
+                    "Training program review", r.summary, null)
+            }
         }
         return out.sortedWith(compareByDescending<TimelineEntry> { it.at?.toInstant() ?: Instant.EPOCH })
     }

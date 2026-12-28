@@ -41,6 +41,7 @@ class MigrationAndSupplementsTest {
         assertEquals(0, room.advisor().reports().size)
         room.advisor().putSetting(os.health.app.data.SettingEntity("advisor.consent", "v", "1", 1L))
         assertEquals("1", room.advisor().setting("advisor.consent")?.value)
+        assertEquals(0, room.training().programs().size)
         room.close()
     }
 

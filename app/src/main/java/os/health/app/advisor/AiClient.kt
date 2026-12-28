@@ -80,13 +80,19 @@ class AiClient(private val cfg: ProviderConfig, private val timeoutMs: Int = 180
      * Like [complete], but rides out a busy model: two retries with a pause, then the next models in order of preference
      * from the key's own list. Returns the reply and the model that gave it.
      */
-    fun completeResilient(system: String, user: String, jsonOut: Boolean, onStatus: (String) -> Unit = {}): Pair<String, String> {
+    fun completeResilient(system: String, user: String, jsonOut: Boolean, onStatus: (String) -> Unit = {}): Pair<String, String> =
+        resilient(onStatus) { it.complete(system, user, jsonOut) }
+
+    fun completeFileResilient(system: String, user: String, bytes: ByteArray, mime: String, onStatus: (String) -> Unit = {}): Pair<String, String> =
+        resilient(onStatus) { it.completeFile(system, user, bytes, mime) }
+
+    private fun resilient(onStatus: (String) -> Unit, call: (AiClient) -> String): Pair<String, String> {
         var last: Exception? = null
         val tried = mutableListOf<String>()
         fun attempt(model: String): String? {
             val c = AiClient(cfg.copy(model = model), timeoutMs)
             for (i in 0 until 3) {
-                try { return c.complete(system, user, jsonOut) } catch (e: AiException) {
+                try { return call(c) } catch (e: AiException) {
                     last = e
                     if (!e.transient) throw e
                     if (i < 2) { onStatus(model); Thread.sleep(if (i == 0) 3_000L else 8_000L) }
@@ -103,6 +109,58 @@ class AiClient(private val cfg: ProviderConfig, private val timeoutMs: Int = 180
             attempt(m)?.let { return it to m }
         }
         throw AiException("All models were busy (${tried.joinToString { it.removePrefix("models/") }}). ${last?.message ?: ""}".trim(), 503)
+    }
+
+    /** One request with one attached image or PDF (a training program page). The reply is asked for as JSON. */
+    fun completeFile(system: String, user: String, bytes: ByteArray, mime: String): String {
+        val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        return when (cfg.name) {
+            "gemini" -> {
+                val model = cfg.model.let { if (it.startsWith("models/")) it else "models/$it" }
+                val body = buildJsonObject {
+                    putJsonObject("systemInstruction") { putJsonArray("parts") { add(buildJsonObject { put("text", system) }) } }
+                    putJsonArray("contents") { add(buildJsonObject { put("role", "user"); putJsonArray("parts") {
+                        add(buildJsonObject { putJsonObject("inline_data") { put("mime_type", mime); put("data", b64) } })
+                        add(buildJsonObject { put("text", user) })
+                    } }) }
+                    putJsonObject("generationConfig") { put("temperature", 0.1); put("maxOutputTokens", 16384); put("responseMimeType", "application/json") }
+                }
+                val r = http("POST", "${base()}/$model:generateContent", body.toString())
+                r["candidates"]?.jsonArray?.firstOrNull()?.jsonObject?.get("content")?.jsonObject?.get("parts")?.jsonArray.orEmpty()
+                    .filter { (it.jsonObject["thought"]?.jsonPrimitive?.content) != "true" }
+                    .mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.content }.joinToString("").ifBlank { throw AiException("Empty answer") }
+            }
+            "anthropic" -> {
+                val body = buildJsonObject {
+                    put("model", cfg.model); put("max_tokens", 8000); put("system", system); put("temperature", 0.1)
+                    putJsonArray("messages") { add(buildJsonObject { put("role", "user"); putJsonArray("content") {
+                        add(buildJsonObject {
+                            put("type", if (mime == "application/pdf") "document" else "image")
+                            putJsonObject("source") { put("type", "base64"); put("media_type", mime); put("data", b64) }
+                        })
+                        add(buildJsonObject { put("type", "text"); put("text", user) })
+                    } }) }
+                }
+                http("POST", "${base()}/messages", body.toString())["content"]?.jsonArray.orEmpty()
+                    .mapNotNull { (it as? JsonObject)?.get("text")?.jsonPrimitive?.content }.joinToString("").ifBlank { throw AiException("Empty answer") }
+            }
+            else -> {
+                if (mime == "application/pdf") throw AiException("This provider cannot read PDF files. Use a photo or paste the text.")
+                val body = buildJsonObject {
+                    put("model", cfg.model); put("temperature", 0.1)
+                    putJsonArray("messages") {
+                        add(buildJsonObject { put("role", "system"); put("content", system) })
+                        add(buildJsonObject { put("role", "user"); putJsonArray("content") {
+                            add(buildJsonObject { put("type", "text"); put("text", user) })
+                            add(buildJsonObject { put("type", "image_url"); putJsonObject("image_url") { put("url", "data:$mime;base64,$b64") } })
+                        } })
+                    }
+                    putJsonObject("response_format") { put("type", "json_object") }
+                }
+                http("POST", "${base()}/chat/completions", body.toString())["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.content?.ifBlank { null } ?: throw AiException("Empty answer")
+            }
+        }
     }
 
     /** One request, one reply. [jsonOut] asks the provider for a JSON-only reply where it supports that. */

@@ -34,4 +34,19 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
-val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+/** v4 → v5: the training tab. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `training_program` (`id` TEXT NOT NULL, `vaultId` TEXT NOT NULL, `startDate` TEXT NOT NULL, `endDate` TEXT NOT NULL, `status` TEXT NOT NULL, `sourceText` TEXT, `analysisJson` TEXT, `analysisModel` TEXT, `reviewJson` TEXT, `createdAt` INTEGER NOT NULL, `schemaVersion` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `training_exercise` (`id` TEXT NOT NULL, `vaultId` TEXT NOT NULL, `programId` TEXT NOT NULL, `day` TEXT NOT NULL, `position` INTEGER NOT NULL, `name` TEXT NOT NULL, `sets` TEXT, `reps` TEXT, `weightKg` TEXT, `notes` TEXT, `schemaVersion` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_training_exercise_programId` ON `training_exercise` (`programId`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `training_weight` (`id` TEXT NOT NULL, `vaultId` TEXT NOT NULL, `exerciseId` TEXT NOT NULL, `date` TEXT NOT NULL, `weightKg` TEXT NOT NULL, `recordedAt` INTEGER NOT NULL, `schemaVersion` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_training_weight_exerciseId` ON `training_weight` (`exerciseId`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `training_checkpoint` (`id` TEXT NOT NULL, `vaultId` TEXT NOT NULL, `programId` TEXT NOT NULL, `kind` TEXT NOT NULL, `date` TEXT NOT NULL, `bodyWeights` TEXT, `bodyFatPct` TEXT, `muscle` TEXT, `muscleUnit` TEXT, `waistCm` TEXT, `photoSourceId` TEXT, `updatedAt` INTEGER NOT NULL, `schemaVersion` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_training_checkpoint_programId` ON `training_checkpoint` (`programId`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `training_measure` (`id` TEXT NOT NULL, `vaultId` TEXT NOT NULL, `checkpointId` TEXT NOT NULL, `exerciseId` TEXT NOT NULL, `weightKg` TEXT, `reps` INTEGER, `rir` INTEGER, `schemaVersion` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_training_measure_checkpointId` ON `training_measure` (`checkpointId`)")
+    }
+}
+
+val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)

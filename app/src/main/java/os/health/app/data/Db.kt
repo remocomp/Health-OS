@@ -263,6 +263,107 @@ data class SettingEntity(
     val schemaVersion: Int = SCHEMA_VERSION,
 )
 
+// ---------------- training ----------------
+
+/** One A/B program, always the user's own. Three calendar months by default. */
+@kotlinx.serialization.Serializable
+@Entity(tableName = "training_program")
+data class TrainingProgramEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val startDate: String,
+    val endDate: String,
+    val status: String,            // ACTIVE, ENDED, REPLACED
+    val sourceText: String?,
+    val analysisJson: String?,
+    val analysisModel: String?,
+    val reviewJson: String?,
+    val createdAt: Long,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@kotlinx.serialization.Serializable
+@Entity(tableName = "training_exercise", indices = [Index("programId")])
+data class TrainingExerciseEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val programId: String,
+    val day: String,               // A, B
+    val position: Int,
+    val name: String,
+    val sets: String?,
+    val reps: String?,
+    val weightKg: String?,
+    val notes: String?,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+/** Passive history: every time the working weight on the main screen changes. */
+@kotlinx.serialization.Serializable
+@Entity(tableName = "training_weight", indices = [Index("exerciseId")])
+data class TrainingWeightEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val exerciseId: String,
+    val date: String,
+    val weightKg: String,
+    val recordedAt: Long,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+/** START or END of a program: body composition here, exercise measurements in training_measure. */
+@kotlinx.serialization.Serializable
+@Entity(tableName = "training_checkpoint", indices = [Index("programId")])
+data class TrainingCheckpointEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val programId: String,
+    val kind: String,
+    val date: String,
+    val bodyWeights: String?,      // comma separated morning weights, kg
+    val bodyFatPct: String?,
+    val muscle: String?,
+    val muscleUnit: String?,       // kg or %
+    val waistCm: String?,
+    val photoSourceId: String?,
+    val updatedAt: Long,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@kotlinx.serialization.Serializable
+@Entity(tableName = "training_measure", indices = [Index("checkpointId")])
+data class TrainingMeasureEntity(
+    @PrimaryKey val id: String,
+    val vaultId: String,
+    val checkpointId: String,
+    val exerciseId: String,
+    val weightKg: String?,
+    val reps: Int?,
+    val rir: Int?,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+@Dao
+interface TrainingDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertProgram(p: TrainingProgramEntity)
+    @Query("SELECT * FROM training_program ORDER BY startDate DESC, createdAt DESC") fun programs(): List<TrainingProgramEntity>
+    @Query("SELECT * FROM training_program WHERE id = :id") fun program(id: String): TrainingProgramEntity?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertExercise(e: TrainingExerciseEntity)
+    @Query("SELECT * FROM training_exercise WHERE programId = :programId ORDER BY day, position") fun exercises(programId: String): List<TrainingExerciseEntity>
+    @Query("SELECT * FROM training_exercise") fun allExercises(): List<TrainingExerciseEntity>
+    @Query("SELECT * FROM training_exercise WHERE id = :id") fun exercise(id: String): TrainingExerciseEntity?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun addWeight(w: TrainingWeightEntity)
+    @Query("SELECT * FROM training_weight WHERE exerciseId = :exerciseId ORDER BY date, recordedAt") fun weights(exerciseId: String): List<TrainingWeightEntity>
+    @Query("SELECT * FROM training_weight") fun allWeights(): List<TrainingWeightEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertCheckpoint(c: TrainingCheckpointEntity)
+    @Query("SELECT * FROM training_checkpoint WHERE programId = :programId") fun checkpoints(programId: String): List<TrainingCheckpointEntity>
+    @Query("SELECT * FROM training_checkpoint") fun allCheckpoints(): List<TrainingCheckpointEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertMeasure(m: TrainingMeasureEntity)
+    @Query("SELECT * FROM training_measure WHERE checkpointId = :checkpointId") fun measures(checkpointId: String): List<TrainingMeasureEntity>
+    @Query("SELECT * FROM training_measure") fun allMeasures(): List<TrainingMeasureEntity>
+    @Query("DELETE FROM source WHERE id = :id") fun deleteSource(id: String)
+}
+
 @Dao
 interface AdvisorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertReport(r: AdvisorReportEntity)
@@ -357,8 +458,9 @@ interface CareDao {
 
 @Database(
     entities = [BatchEntity::class, SourceEntity::class, LabReportEntity::class, LabResultEntity::class,
-        TranscriptEntity::class, EventEntity::class, CareItemEntity::class, RegimenEntity::class, ObservationEntity::class, MarkerNoteEntity::class, AdvisorReportEntity::class, ExperimentEntity::class, SettingEntity::class],
-    version = 4,
+        TranscriptEntity::class, EventEntity::class, CareItemEntity::class, RegimenEntity::class, ObservationEntity::class, MarkerNoteEntity::class, AdvisorReportEntity::class, ExperimentEntity::class, SettingEntity::class,
+        TrainingProgramEntity::class, TrainingExerciseEntity::class, TrainingWeightEntity::class, TrainingCheckpointEntity::class, TrainingMeasureEntity::class],
+    version = 5,
     exportSchema = false,
 )
 abstract class HealthDb : RoomDatabase() {
@@ -369,6 +471,7 @@ abstract class HealthDb : RoomDatabase() {
     abstract fun observations(): ObservationDao
     abstract fun notes(): NoteDao
     abstract fun advisor(): AdvisorDao
+    abstract fun training(): TrainingDao
 
     @Transaction
     open fun inTx(block: () -> Unit) = block()

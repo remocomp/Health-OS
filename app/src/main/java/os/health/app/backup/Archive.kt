@@ -40,6 +40,11 @@ data class Snapshot(
     val advisorReports: List<os.health.app.data.AdvisorReportEntity> = emptyList(),
     val experiments: List<os.health.app.data.ExperimentEntity> = emptyList(),
     val settings: List<os.health.app.data.SettingEntity> = emptyList(),
+    val trainingPrograms: List<os.health.app.data.TrainingProgramEntity> = emptyList(),
+    val trainingExercises: List<os.health.app.data.TrainingExerciseEntity> = emptyList(),
+    val trainingWeights: List<os.health.app.data.TrainingWeightEntity> = emptyList(),
+    val trainingCheckpoints: List<os.health.app.data.TrainingCheckpointEntity> = emptyList(),
+    val trainingMeasures: List<os.health.app.data.TrainingMeasureEntity> = emptyList(),
 )
 
 @Serializable
@@ -56,7 +61,8 @@ object Archive {
     fun export(ctx: Context, vault: Vault, uri: Uri): Int {
         val db = vault.db
         val snap = Snapshot(db.labs().allBatches(), db.labs().allSources(), db.labs().allReports(), db.labs().allResults(),
-            db.events().allTranscripts(), db.events().allEvents(), db.care().all(), db.regimens().all(), db.observations().all(), db.notes().all(), db.advisor().reports(), db.advisor().experiments(), db.advisor().settings())
+            db.events().allTranscripts(), db.events().allEvents(), db.care().all(), db.regimens().all(), db.observations().all(), db.notes().all(), db.advisor().reports(), db.advisor().experiments(), db.advisor().settings(),
+            db.training().programs(), db.training().allExercises(), db.training().allWeights(), db.training().allCheckpoints(), db.training().allMeasures())
         val data = VaultCrypto.seal(vault.aead, vault.id, "archive-data", json.encodeToString(Snapshot.serializer(), snap).toByteArray())
         val blobIds = snap.sources.mapNotNull { it.blobId }
         val blobs = blobIds.associateWith { VaultCrypto.sha256Hex(vault.rawBlob(it)) }
@@ -132,6 +138,11 @@ object Archive {
                 snap.advisorReports.forEach(vault.db.advisor()::upsertReport)
                 snap.experiments.forEach(vault.db.advisor()::upsertExperiment)
                 snap.settings.forEach(vault.db.advisor()::putSetting)
+                snap.trainingPrograms.forEach(vault.db.training()::upsertProgram)
+                snap.trainingExercises.forEach(vault.db.training()::upsertExercise)
+                snap.trainingWeights.forEach(vault.db.training()::addWeight)
+                snap.trainingCheckpoints.forEach(vault.db.training()::upsertCheckpoint)
+                snap.trainingMeasures.forEach(vault.db.training()::upsertMeasure)
             }
             integrity.blobs.keys.forEach { vault.putRawBlob(it, files.getValue("blobs/$it")) }
         } catch (e: Exception) {

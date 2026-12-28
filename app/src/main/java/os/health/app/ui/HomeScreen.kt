@@ -96,9 +96,10 @@ fun HomeScreen(
                 }
             }
         }
-        androidx.compose.material3.FilledTonalButton(onClick = { onShortcut(Route.Advisor) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp)) {
-            Text(tr("Advisor: review and questions", "יועץ: סקירה ושאלות"))
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+            androidx.compose.material3.FilledTonalButton(onClick = { onShortcut(Route.Advisor) }, modifier = Modifier.weight(1f)) { Text(tr("Advisor", "יועץ")) }
+            androidx.compose.material3.FilledTonalButton(onClick = { onShortcut(Route.Training) }, modifier = Modifier.weight(1f)) { Text(tr("Training", "אימונים")) }
         }
         if (cards.isNotEmpty()) {
             Gap(8)

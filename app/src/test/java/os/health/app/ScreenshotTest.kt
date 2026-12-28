@@ -94,6 +94,42 @@ class ScreenshotTest {
     }
     @Test fun advisorSetupHe() = shot("22_advisor_setup_he") { AdvisorSetupScreen(null, os.health.core.advisor.AdvisorProfile(), true, { _, _ -> }, { _, _ -> }, {}) }
 
+    private fun trainingRepo(): os.health.app.data.Repo {
+        val (r, _) = repo()
+        val t = r.training
+        val pid = t.saveProgram(os.health.core.training.ProgramText.parse("אימון A\nסקוואט 3x8 90 ק\"ג\nלחיצת חזה 3x8 70 ק\"ג\nחתירה בכבל 3x10 55 ק\"ג\nאימון B\nדדליפט 3x6 110 ק\"ג\nמתח 3x8"),
+            java.time.LocalDate.now().minusWeeks(5), null)
+        val ex = r.db.training().exercises(pid)
+        val (cs, _) = t.checkpoint(pid, "START")
+        t.saveCheckpoint(cs.copy(bodyWeights = "67.0,67.4", bodyFatPct = "15.2", muscle = "31.5", muscleUnit = "kg", waistCm = "80"),
+            ex.map { os.health.app.data.TrainingMeasureEntity("", "", "", it.id, it.weightKg, 8, 2) })
+        t.saveAnalysis(pid, os.health.core.training.TrainingJson.json.encodeToString(os.health.core.training.ProgramAnalysis.serializer(),
+            os.health.core.training.ProgramAnalysis(listOf(os.health.core.training.ProgramAnalysis.Item("רגליים: 6 סטים בשבוע", "סינתטי: מעט לעומת פלג גוף עליון."),
+                os.health.core.training.ProgramAnalysis.Item("משיכה מול דחיפה מאוזנת", "סינתטי.")), listOf(os.health.core.training.ProgramAnalysis.Section("נפח", "סינתטי.")))), "m")
+        t.logPain(pid, "לחיצת חזה", "PAIN", "elbow", null)
+        return r
+    }
+    @Test fun trainingHomeHe() {
+        val r = trainingRepo(); val v = r.training.view(r.training.active()!!.id)!!
+        shot("30_training_home_he") { TrainingHome(v, true, "A", null, null, true, null, null, {}, {}, {}, { _, _ -> }, { _, _, _, _ -> }, {}, {}, {}, {}, {}) }
+    }
+    @Test fun trainingCheckpointHe() {
+        val r = trainingRepo(); val pid = r.training.active()!!.id; val (c, ms) = r.training.checkpoint(pid, "END")
+        shot("31_training_checkpoint_he") { TrainingCheckpointScreen("END", r.db.training().exercises(pid), c, ms, null, false, true, {}, { _, _ -> }, {}) }
+    }
+    @Test fun trainingReviewHe() {
+        val r = trainingRepo(); val pid = r.training.active()!!.id; val ex = r.db.training().exercises(pid)
+        val (c, _) = r.training.checkpoint(pid, "END")
+        r.training.saveCheckpoint(c.copy(bodyWeights = "68.1", bodyFatPct = "14.0", muscle = "32.4", muscleUnit = "kg", waistCm = "78.5"),
+            ex.mapIndexed { i, e -> os.health.app.data.TrainingMeasureEntity("", "", "", e.id, e.weightKg?.let { w -> if (i % 2 == 0) (w.toBigDecimal() + java.math.BigDecimal(5)).toPlainString() else w }, if (i == 1) 10 else 8, 2) })
+        val v = r.training.view(pid)!!
+        val rv = os.health.core.training.EndReview("סיכום סינתטי: שלושה תרגילים השתפרו.", listOf("להוסיף סטים לרגליים.", "לבדוק את המרפק."))
+        shot("32_training_review_he") { TrainingReviewScreen(v, rv, null, null, null, true, false, true, {}, {}) }
+    }
+    @Test fun trainingEditHe() = shot("33_training_edit_he") {
+        TrainingEditScreen(os.health.core.training.ProgramText.parse("אימון A\nסקוואט 3x8 90 ק\"ג\nאימון B\nדדליפט 3x6 110 ק\"ג"), true, { _, _ -> }, {})
+    }
+
     @Test fun reviewHe() {
         val (r, _) = repo()
         val item = reviewItems(r).single()

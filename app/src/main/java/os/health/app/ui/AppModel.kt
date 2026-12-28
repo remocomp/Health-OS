@@ -54,6 +54,11 @@ sealed interface Route {
     data object AdvisorPreview : Route
     data object AdvisorAsk : Route
     data class AdvisorReport(val id: String) : Route
+    data object Training : Route
+    data object TrainingUpload : Route
+    data object TrainingEdit : Route
+    data class TrainingCheckpoint(val programId: String, val kind: String) : Route
+    data class TrainingReview(val programId: String) : Route
 }
 
 sealed interface VaultState {
@@ -170,6 +175,105 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun askAdvisor(q: String) = advisorRequest("ask", q)
     fun startExperiment(e: os.health.core.advisor.AdvisorReply.SuggestedExperiment) = io { repo!!.startExperiment(e.title, e.change, e.marker, e.weeks, hebrew) }
     fun endExperiment(id: String, statusAndNote: String) = io { repo!!.endExperiment(id, statusAndNote.substringBefore('|'), statusAndNote.substringAfter('|', "")) }
+    // ---------- training ----------
+
+    var trainingBusy by MainState<String?>(null)
+    var trainingDraft by MainState<os.health.core.training.ProgramDraft?>(null)
+    var trainingDraftText: String? = null
+    var trainingPhoto by MainState<Pair<ByteArray, String>?>(null)
+
+    private fun readImageOrPdf(uri: Uri): Pair<ByteArray, String> {
+        val cr = getApplication<Application>().contentResolver
+        val mime = cr.getType(uri) ?: "image/jpeg"
+        val bytes = cr.openInputStream(uri)!!.use { it.readBytes() }
+        if (mime == "application/pdf" || !mime.startsWith("image/")) return bytes to mime
+        // Large phone photos are scaled to about 2000 px: enough to read, much faster to send.
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        var sample = 1; while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 2000) sample *= 2
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return bytes to mime
+        val out = java.io.ByteArrayOutputStream(); bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+        return out.toByteArray() to "image/jpeg"
+    }
+
+    fun extractProgramFile(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        val cfg = activeProvider() ?: return@launch
+        trainingBusy = "extract"
+        try {
+            val (bytes, mime) = readImageOrPdf(uri)
+            val (text, _) = os.health.app.advisor.AiClient(cfg).completeFileResilient(os.health.core.training.TrainingPrompt.extract(),
+                "Transcribe this training program.", bytes, mime)
+            val d = os.health.core.training.TrainingJson.draft(text)?.takeIf { !it.isEmpty }
+                ?: throw java.io.IOException(if (hebrew) "לא הצלחתי לקרוא תוכנית מהקובץ" else "Could not read a program from the file")
+            trainingDraftText = null; trainingDraft = d
+            withContext(Dispatchers.Main) { stack += Route.TrainingEdit }
+        } catch (e: Exception) { message = (if (hebrew) "קריאת התוכנית נכשלה: " else "Reading failed: ") + (e.message ?: e.javaClass.simpleName) }
+        finally { trainingBusy = null }
+    }
+
+    fun extractProgramText(text: String) = viewModelScope.launch(Dispatchers.IO) {
+        trainingBusy = "extract"
+        try {
+            val cfg = activeProvider()
+            val ai = cfg?.let { c -> try {
+                os.health.core.training.TrainingJson.draft(os.health.app.advisor.AiClient(c).completeResilient(os.health.core.training.TrainingPrompt.extract(), text, true).first)
+            } catch (e: Exception) { null } }
+            val d = ai?.takeIf { !it.isEmpty } ?: os.health.core.training.ProgramText.parse(text)
+            if (d.isEmpty) { message = if (hebrew) "לא נמצאו תרגילים בטקסט" else "No exercises found in the text"; return@launch }
+            trainingDraftText = text; trainingDraft = d
+            withContext(Dispatchers.Main) { stack += Route.TrainingEdit }
+        } finally { trainingBusy = null }
+    }
+
+    fun saveProgram(d: os.health.core.training.ProgramDraft, start: java.time.LocalDate) = io {
+        val pid = repo!!.training.saveProgram(d, start, trainingDraftText)
+        trainingDraft = null; trainingDraftText = null
+        withContext(Dispatchers.Main) {
+            while (stack.size > 1 && (route == Route.TrainingEdit || route == Route.TrainingUpload)) stack.removeAt(stack.lastIndex)
+            if (route != Route.Training) stack += Route.Training
+        }
+        if (activeProvider() != null) analyzeProgram(pid)
+    }
+
+    fun analyzeProgram(pid: String) = viewModelScope.launch(Dispatchers.IO) {
+        val r = repo ?: return@launch; val cfg = activeProvider() ?: return@launch
+        trainingBusy = "analyze"; bumpVersion()
+        try {
+            val (text, used) = os.health.app.advisor.AiClient(cfg).completeResilient(os.health.core.training.TrainingPrompt.analysis(hebrew), r.training.analysisContext(pid), true)
+            val a = os.health.core.training.TrainingJson.analysis(text) ?: throw java.io.IOException(if (hebrew) "התשובה לא הגיעה במבנה הנכון" else "Unexpected reply format")
+            r.training.saveAnalysis(pid, os.health.core.training.TrainingJson.json.encodeToString(os.health.core.training.ProgramAnalysis.serializer(), a), used)
+        } catch (e: Exception) { message = (if (hebrew) "ניתוח התוכנית נכשל: " else "Analysis failed: ") + (e.message ?: e.javaClass.simpleName) }
+        finally { trainingBusy = null; bumpVersion() }
+    }
+
+    fun endReview(pid: String) = viewModelScope.launch(Dispatchers.IO) {
+        val r = repo ?: return@launch; val cfg = activeProvider() ?: return@launch
+        trainingBusy = "review"; bumpVersion()
+        try {
+            val sleep = r.training.sleepFacts(pid)?.let { s -> "\nSleep/recovery from the watch, program vs 90 days before (nights with data ${s.nights} vs ${s.beforeNights}): " +
+                "sleep h ${s.sleepH} vs ${s.beforeSleepH}, HRV ${s.hrv} vs ${s.beforeHrv}, resting HR ${s.rhr} vs ${s.beforeRhr}" } ?: "\nNot enough watch data for sleep observations."
+            val (text, _) = os.health.app.advisor.AiClient(cfg).completeResilient(os.health.core.training.TrainingPrompt.endReview(hebrew),
+                r.training.endFacts(pid) + sleep + "\n\n" + r.training.analysisContext(pid), true)
+            val rv = os.health.core.training.TrainingJson.endReview(text) ?: throw java.io.IOException(if (hebrew) "התשובה לא הגיעה במבנה הנכון" else "Unexpected reply format")
+            r.training.saveReview(pid, os.health.core.training.TrainingJson.json.encodeToString(os.health.core.training.EndReview.serializer(), rv))
+        } catch (e: Exception) { message = (if (hebrew) "הסיכום נכשל: " else "Summary failed: ") + (e.message ?: e.javaClass.simpleName) }
+        finally { trainingBusy = null; bumpVersion() }
+    }
+
+    fun setTrainingDay(d: String) = io { repo!!.putSetting("training.day", d) }
+    fun updateTrainingWeight(id: String, kg: String?) = io { repo!!.training.updateWeight(id, kg) }
+    fun logTrainingPain(pid: String, ex: String, sev: String, loc: String?, note: String?) = io { repo!!.training.logPain(pid, ex, sev, loc, note) }
+    fun pickTrainingPhoto(uri: Uri) = viewModelScope.launch(Dispatchers.IO) { try { trainingPhoto = readImageOrPdf(uri) } catch (e: Exception) { message = e.message } }
+
+    fun saveCheckpoint(c: os.health.app.data.TrainingCheckpointEntity, ms: List<os.health.app.data.TrainingMeasureEntity>) = io {
+        val r = repo!!
+        val photo = trainingPhoto
+        val withPhoto = if (photo != null) c.copy(photoSourceId = r.training.savePhoto(photo.first, photo.second, c.photoSourceId)) else c
+        r.training.saveCheckpoint(withPhoto, ms)
+        trainingPhoto = null
+        withContext(Dispatchers.Main) { back() }
+    }
+
     fun deleteAdvisorReport(id: String) = io { repo!!.deleteAdvisorReport(id); withContext(Dispatchers.Main) { back() } }
     fun dismissRegimenChange(eventId: String) = io { repo!!.dismissRegimenChange(eventId) }
     var modelProgress by MainState<Float?>(null)

@@ -33,6 +33,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -250,6 +252,8 @@ private fun Screen(
                 if (regs > 0) out += HubSection(if (he) "תוספים ותרופות" else "Supplements & medications", regs, Route.Supplements)
                 val obs = repo.db.observations().count()
                 if (obs > 0) out += HubSection(if (he) "שינה וכושר" else "Sleep & fitness", obs, Route.SleepFitness)
+                val programs = repo.training.programs().size
+                out += HubSection(if (he) "אימונים" else "Training", programs, Route.Training)
                 val logs = repo.db.events().allEvents().count { !it.deleted }
                 if (logs > 0) out += HubSection(if (he) "רישומים (תסמינים, שינה, הרגלים)" else "Logs (symptoms, sleep, habits)", logs, Route.Timeline)
                 out
@@ -313,6 +317,8 @@ private fun Screen(
             val entries = load(route, emptyList<os.health.app.data.TimelineEntry>()) { repo.timeline() }
             TimelineScreen(entries, he) { e ->
                 if (e.kind == "LAB_REPORT") m.stack += Route.Labs
+                else if (e.kind == "TRAINING_PROGRAM") m.stack += Route.Training
+                else if (e.kind == "TRAINING_REVIEW") m.stack += Route.TrainingReview(e.id.removePrefix("programreview:"))
                 else if (e.sourceId != null) m.stack += Route.Source(e.sourceId, 1, null)
             }
         }
@@ -379,6 +385,62 @@ private fun Screen(
             val r = data?.first
             if (r != null) AdvisorReportScreen(r, he, data.second, onStart = { m.startExperiment(it) }, onDelete = { m.deleteAdvisorReport(r.id) }, onBack = { m.back() })
         }
+        Route.Training -> {
+            val data = load(route, null as Triple<os.health.app.data.TrainingRepo.ProgramView?, String, Pair<ByteArray?, ByteArray?>>?) {
+                val v = repo.training.active()?.let { repo.training.view(it.id) }
+                Triple(v, repo.setting("training.day") ?: "A", repo.training.photo(v?.start?.photoSourceId) to repo.training.photo(v?.end?.photoSourceId))
+            }
+            val timer by os.health.app.training.RestTimer.endsAt.collectAsState()
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+            val notifyIfNeeded = {
+                if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    notif.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            var day by remember(data?.second) { mutableStateOf(data?.second ?: "A") }
+            if (data != null) TrainingHome(data.first, he, day, timer, m.trainingBusy, m.activeProvider() != null, data.third.first, data.third.second,
+                onDay = { day = it; m.setTrainingDay(it) },
+                onTimerStart = { notifyIfNeeded(); os.health.app.training.RestTimer.start(ctx) }, onTimerCancel = { os.health.app.training.RestTimer.cancel(ctx) },
+                onWeight = { id, w -> m.updateTrainingWeight(id, w) },
+                onPain = { ex, s, l, n -> data.first?.let { v -> m.logTrainingPain(v.program.id, ex, s, l, n) } },
+                onCheckpoint = { k -> data.first?.let { v -> m.trainingPhoto = null; m.stack += Route.TrainingCheckpoint(v.program.id, k) } },
+                onAnalyze = { data.first?.let { v -> m.analyzeProgram(v.program.id) } },
+                onReview = { data.first?.let { v -> m.stack += Route.TrainingReview(v.program.id) } },
+                onReplace = { m.stack += Route.TrainingUpload }, onBack = { m.back() })
+        }
+        Route.TrainingUpload -> {
+            val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) m.extractProgramFile(uri) }
+            TrainingUploadScreen(he, m.trainingBusy == "extract", m.activeProvider() != null, onPickFile = { picker.launch(arrayOf("image/*", "application/pdf")) },
+                onText = { m.extractProgramText(it) }, onBack = { m.back() })
+        }
+        Route.TrainingEdit -> {
+            val d = m.trainingDraft
+            if (d != null) TrainingEditScreen(d, he, onSave = { draft, start -> m.saveProgram(draft, start) }, onBack = { m.back() })
+            else LaunchedEffect(Unit) { m.back() }
+        }
+        is Route.TrainingCheckpoint -> {
+            val data = load(route, null as Triple<List<os.health.app.data.TrainingExerciseEntity>, Pair<os.health.app.data.TrainingCheckpointEntity, Map<String, os.health.app.data.TrainingMeasureEntity>>, ByteArray?>?) {
+                val cp = repo.training.checkpoint(route.programId, route.kind)
+                Triple(repo.db.training().exercises(route.programId), cp, repo.training.photo(cp.first.photoSourceId))
+            }
+            val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) m.pickTrainingPhoto(uri) }
+            val picked = m.trainingPhoto
+            if (data != null) TrainingCheckpointScreen(route.kind, data.first, data.second.first, data.second.second, picked?.first ?: data.third, picked != null, he,
+                onPickPhoto = { photoPicker.launch(arrayOf("image/*")) }, onSave = { c, ms -> m.saveCheckpoint(c, ms) }, onBack = { m.trainingPhoto = null; m.back() })
+        }
+        is Route.TrainingReview -> {
+            val data = load(route, null as Triple<os.health.app.data.TrainingRepo.ProgramView?, os.health.app.data.TrainingRepo.SleepFacts?, Pair<ByteArray?, ByteArray?>>?) {
+                val v = repo.training.view(route.programId)
+                Triple(v, repo.training.sleepFacts(route.programId), repo.training.photo(v?.start?.photoSourceId) to repo.training.photo(v?.end?.photoSourceId))
+            }
+            val v = data?.first
+            if (v != null) {
+                val review = v.program.reviewJson?.let { os.health.core.training.TrainingJson.endReview(it) }
+                LaunchedEffect(v.program.id) { if (review == null && m.activeProvider() != null && m.trainingBusy == null) m.endReview(v.program.id) }
+                TrainingReviewScreen(v, review, data.second, data.third.first, data.third.second, he, m.trainingBusy == "review", m.activeProvider() != null,
+                    onGenerate = { m.endReview(v.program.id) }, onBack = { m.back() })
+            }
+        }
         Route.Settings -> {
             val ctx = LocalContext.current
             val store = remember { ProviderStore(ctx) }
@@ -412,6 +474,12 @@ fun homeCards(repo: Repo, he: Boolean): Pair<List<HomeCard>, Int> {
     repo.db.labs().allBatches().filter { it.state == "STAGED" }.forEach { b ->
         cards += HomeCard("batch:${b.id}", CardKind.IMPORT, if (he) "ייבוא בדיקות ממתין לאישור" else "A lab import is waiting for your confirmation",
             if (he) "פתיחה" else "Open", false, Route.ImportPreview(b.id))
+    }
+    repo.training.active()?.let { p ->
+        val endCp = repo.db.training().checkpoints(p.id).firstOrNull { it.kind == "END" }
+        if (!today.isBefore(LocalDate.parse(p.endDate)) && endCp == null) cards += HomeCard("trainingend:${p.id}", CardKind.DUE,
+            if (he) "עברו שלושה חודשים: מדידות סיום לתוכנית האימונים" else "Three months are up: end measurements for your training program",
+            if (he) "למדידה" else "Measure", false, Route.TrainingCheckpoint(p.id, "END"))
     }
     val total = review.size + confirm.size + cards.count { it.kind != CardKind.SOURCE_WARNING }
     return cards to total
